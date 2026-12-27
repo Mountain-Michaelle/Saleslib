@@ -2,5 +2,11 @@
 	"name": "@saleslib/contracts",
 	"version": "1.0.0",
 	"private": true,
-	"type": "module"
+	"type": "module",
+	"dependencies": {
+		"zod": "^4.6.7"
+	},
+	"exports": {
+		"./v1/identity": "./v1/identity/index.ts"
+	}
 }

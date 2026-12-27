@@ -1,11 +1,13 @@
 import { serve } from "@hono/node-server";
 import { readConfig } from "@saleslib/config";
+import { identity } from "@saleslib/core/identity";
 import { connect, verify } from "@saleslib/db/gateway";
 import { logFailure } from "@saleslib/observability";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
+import { identityRoutes } from "./routes/v1/identity.ts";
 
 const config = readConfig(process.env);
 const api = connect(process.env.API_URL);
@@ -24,13 +26,30 @@ app.use(
 	}),
 );
 app.route("/", health(check));
+const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];
+app.route("/api/v1", identityRoutes(identity(api), origins));
 app.onError((error, c) => {
 	logFailure(c.get("id"), error);
+	if (c.req.path.startsWith("/api/v1/"))
+		return c.json(
+			{
+				error: {
+					code: "unavailable",
+					message: "Service unavailable",
+					request_id: c.get("id"),
+				},
+			},
+			503,
+		);
 	return c.json({ status: "unavailable" }, 503);
 });
 const server = serve(
 	{ fetch: app.fetch, hostname: "127.0.0.1", port: config.PORT },
-	({ port }) => console.log(JSON.stringify({ port })),
+	({ port }) => {
+		if (!origins.length && config.APP_ENV !== "staging")
+			origins.push(`http://127.0.0.1:${port}`);
+		console.log(JSON.stringify({ port }));
+	},
 );
 for (const signal of ["SIGINT", "SIGTERM"])
 	process.once(signal, () =>

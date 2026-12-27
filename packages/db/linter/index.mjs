@@ -10,7 +10,16 @@ for (const file of [
 	for (const [, table, body] of sql.matchAll(
 		/create table ([\w.]+) ?\((.*?)\);/g,
 	)) {
-		if (table === "crm.schema_version") continue;
+		if (
+			[
+				"schema_version",
+				"sessions",
+				"users",
+				"security_events",
+				"login_limits",
+			].some((name) => table === `crm.${name}`)
+		)
+			continue;
 		for (const rule of [
 			"tenant_id uuid not null",
 			"primary key (tenant_id,id)",

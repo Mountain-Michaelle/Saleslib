@@ -17,4 +17,4 @@ export SALES_API_PASSWORD="$(openssl rand -hex 24)'?#"
 export SALES_WORKER_PASSWORD="$(openssl rand -hex 24)"
 node infra/neon.ts --local-rehearsal
 node infra/neon.ts --local-rehearsal
-test "$(docker exec "$db" psql -U postgres -d staging -Atc "select count(*) from pg_tables where schemaname='crm'")" = 1
+test "$(docker exec "$db" psql -U postgres -d staging -Atc "select count(*) from pg_tables where schemaname='crm' and tablename like 'stage0_%'")" = 0

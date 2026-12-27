@@ -85,8 +85,13 @@ async function migrate(owner: Pool) {
 			await query(
 				readFileSync("packages/db/migrations/0001_schema_version.sql", "utf8"),
 			);
+		const current = await query("SELECT version::text FROM crm.schema_version");
+		if (current[0]?.version === "1")
+			await query(
+				readFileSync("packages/db/migrations/0002_identity.sql", "utf8"),
+			);
 		const rows = await query("SELECT version::text FROM crm.schema_version");
-		assert.deepEqual(rows, [{ version: "1" }]);
+		assert.deepEqual(rows, [{ version: "2" }]);
 	});
 }
 

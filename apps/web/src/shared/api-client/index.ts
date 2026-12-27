@@ -1,0 +1,88 @@
+import {
+	auditPage,
+	credentials,
+	failure,
+	session,
+} from "@saleslib/contracts/v1/identity";
+
+export class ApiError extends Error {
+	readonly status: number;
+	readonly requestId: string;
+	readonly retryAfter: number | null;
+	constructor(response: Response, body: unknown) {
+		const { error } = failure.parse(body);
+		super(error.code);
+		this.requestId = error.request_id;
+		this.status = response.status;
+		this.retryAfter = response.headers.has("Retry-After")
+			? Number(response.headers.get("Retry-After"))
+			: null;
+	}
+}
+async function request(
+	path: string,
+	init: RequestInit,
+	expectedTenant?: string,
+) {
+	const response = await fetch(`/api/v1/${path}`, {
+		...init,
+		credentials: "same-origin",
+		cache: "no-store",
+		redirect: "error",
+	});
+	const tenant = response.headers.get("X-Tenant-Id");
+	if (
+		expectedTenant !== undefined &&
+		(response.ok || tenant !== null) &&
+		tenant !== expectedTenant
+	)
+		throw Error("tenant_mismatch");
+	const data = response.status === 204 ? null : await response.json();
+	if (!response.ok) throw new ApiError(response, data);
+	return { tenant, data };
+}
+async function sessionRequest(path: string, init: RequestInit) {
+	const { data, tenant } = await request(path, init);
+	const current = session.parse(data);
+	if (current.tenant_id !== tenant) throw Error("tenant_mismatch");
+	return current;
+}
+export function signIn(
+	input: { email: string; password: string },
+	key = crypto.randomUUID(),
+	signal?: AbortSignal,
+) {
+	return sessionRequest("sessions", {
+		method: "POST",
+		signal,
+		headers: {
+			"X-CSRF": "1",
+			"Content-Type": "application/json",
+			"Idempotency-Key": key,
+		},
+		body: JSON.stringify(credentials.parse(input)),
+	});
+}
+export function currentSession(signal?: AbortSignal) {
+	return sessionRequest("sessions/current", { signal });
+}
+export async function signOut(tenant: string) {
+	const { data } = await request(
+		"sessions/current",
+		{ method: "DELETE", headers: { "X-CSRF": "1" } },
+		tenant,
+	);
+	if (data !== null) throw Error("unexpected_response");
+}
+export async function readAudit(
+	tenant: string,
+	cursor?: string,
+	signal?: AbortSignal,
+) {
+	const { data } = await request(
+		`audit-events${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+		{ signal },
+		tenant,
+	);
+	return auditPage.parse(data);
+}

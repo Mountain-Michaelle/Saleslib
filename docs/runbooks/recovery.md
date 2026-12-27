@@ -11,3 +11,5 @@ The Guardrails workflow tests local restore from encrypted archives and a named 
 5. Monthly, retrieve an archive on an isolated trusted host and pipe age decryption into pg_restore with exit-on-error against a fresh database with matching roles. Reconcile deletions, check counts and run isolation tests before recording recovery time. Never restore over staging. Exercise a separate Neon restore branch and verify the configured recovery window. Target no more than five minutes of lost writes and restoration within hours.
 
 Track hosted PITR, independent alerting, offsite drills and the runtime proof separately. These remain open.
+
+For a controlled drill run Encrypted staging backup on main with restore_drill selected. This creates a separate object under saleslib/drills encrypted for the configured recipient and an extra one-run identity. The runner compares the download, decrypts it, restores crm into an isolated PostgreSQL instance and checks schema access. The temporary identity is removed on exit. Normal runs use only the configured recipient. Repeat with the offline identity under operator control to verify key custody.

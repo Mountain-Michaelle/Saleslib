@@ -66,13 +66,17 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_constraint k ON k.conrelid=c.oid
  WHERE c.relnamespace='crm'::regnamespace AND k.contype='f'
- AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname<>'schema_version')
+ AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('schema_version','sessions','users','security_events','login_limits'))
+ AND NOT (k.confrelid='crm.tenants'::regclass AND pg_get_constraintdef(k.oid)='FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id)')
+ AND NOT (c.relname='sessions' AND pg_get_constraintdef(k.oid)='FOREIGN KEY (user_id, active_membership_id) REFERENCES crm.memberships(user_id, id)')
  AND (k.conkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')
  OR k.confkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=k.confrelid AND attname='tenant_id')
  OR cardinality(k.conkey)<2 OR NOT k.convalidated))
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_index i ON i.indrelid=c.oid
- WHERE c.relnamespace='crm'::regnamespace AND c.relname<>'schema_version'
+ WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('schema_version','sessions','users','security_events','login_limits')
+ AND NOT (c.relname='tenants' AND i.indisunique AND pg_get_indexdef(i.indexrelid,1,true)='lower(slug)' AND i.indisvalid)
+ AND NOT (c.relname='memberships' AND i.indisunique AND i.indisvalid AND pg_get_indexdef(i.indexrelid,1,true)='user_id' AND pg_get_indexdef(i.indexrelid,2,true)='id')
  AND (NOT i.indisvalid OR i.indkey[0] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')))
  AND NOT EXISTS (
  SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
@@ -80,11 +84,19 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND a.grantee<>c.relowner AND (a.grantee NOT IN ('sales_api'::regrole,'sales_worker'::regrole)
  OR a.is_grantable OR a.privilege_type NOT IN ('SELECT','INSERT','UPDATE','DELETE')
  OR (c.relname='probes' AND a.grantee='sales_worker'::regrole AND a.privilege_type<>'SELECT')))
+ AND NOT EXISTS (
+ SELECT FROM pg_class c WHERE c.relnamespace='crm'::regnamespace
+ AND c.relname IN ('tenants','memberships','audit_events','sessions','users','security_events','login_limits')
+ AND (has_any_column_privilege('sales_worker',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+ OR has_table_privilege('sales_worker',c.oid,'DELETE,TRUNCATE,TRIGGER')
+ OR has_table_privilege('sales_api',c.oid,'DELETE,TRUNCATE,TRIGGER')
+ OR (c.relname IN ('audit_events','security_events','memberships','tenants') AND has_any_column_privilege('sales_api',c.oid,'UPDATE'))
+ OR (c.relname IN ('memberships','tenants','users') AND has_any_column_privilege('sales_api',c.oid,'INSERT'))))
  AND NOT has_schema_privilege('crm','CREATE')
- AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[1]
+ AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[2]
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
- AND (relowner <> 'migrator'::regrole OR (relname <> 'schema_version' AND (
+ AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('schema_version','sessions','users','security_events','login_limits') AND (
  NOT relrowsecurity OR NOT relforcerowsecurity
  OR NOT EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid AND contype='p'
  AND pg_get_constraintdef(k.oid)='PRIMARY KEY (tenant_id, id)')
@@ -101,3 +113,8 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
 	);
 	if (rows[0]?.safe !== true) throw Error("Unsafe database configuration");
 }
+
+export type Database = Pool;
+export type TenantQuery = Parameters<
+	Parameters<typeof withTenantTransaction>[2]
+>[0];
