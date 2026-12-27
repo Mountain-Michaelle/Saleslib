@@ -1,31 +1,46 @@
-import { Pool, type PoolClient } from "pg";
+import { Pool, type QueryResultRow } from "pg";
 import { z } from "zod";
+import { databaseOptions } from "./connection.ts";
 export function connect(url: string | undefined) {
-	const u = new URL(z.url().parse(url));
-	if (!["postgres:", "postgresql:"].includes(u.protocol) || !u.password)
-		throw Error("Database credentials required");
-	return new Pool({
-		connectionString: url,
-		max: 4,
-		connectionTimeoutMillis: 3000,
-		statement_timeout: 5000,
-	});
+	const pool = new Pool(databaseOptions(url));
+	pool.on("error", () =>
+		console.error(
+			JSON.stringify({ actor: "system", error: "idle_database_connection" }),
+		),
+	);
+	return pool;
 }
 export async function withTenantTransaction<T>(
 	pool: Pool,
 	tenant: string,
-	run: (client: PoolClient) => Promise<T>,
+	run: (client: {
+		query<R extends QueryResultRow = QueryResultRow>(
+			sql: string,
+			params?: unknown[],
+		): Promise<import("pg").QueryResult<R>>;
+	}) => Promise<T>,
 ) {
 	z.uuid().parse(tenant);
 	const client = await pool.connect();
 	let destroy = false;
+	let active = true;
 	try {
 		await client.query("BEGIN");
-		await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
-		const value = await run(client);
+		await client.query(
+			"SELECT set_config('app.tenant_id',$1,true),set_config('statement_timeout','5s',true)",
+			[tenant],
+		);
+		const value = await run({
+			query(sql, params) {
+				if (!active) throw Error("Transaction closed");
+				return client.query(sql, params);
+			},
+		});
+		active = false;
 		await client.query("COMMIT");
 		return value;
 	} catch (e) {
+		active = false;
 		try {
 			await client.query("ROLLBACK");
 		} catch {
@@ -33,6 +48,7 @@ export async function withTenantTransaction<T>(
 		}
 		throw e;
 	} finally {
+		active = false;
 		client.release(destroy);
 	}
 }
@@ -40,7 +56,27 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
 	const { rows } = await pool.query(
 		`
  SELECT current_user=$1 AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
+ AND NOT rolcreatedb AND NOT rolreplication
  AND NOT pg_has_role('migrator','MEMBER')
+ AND NOT pg_has_role(CASE WHEN current_user='sales_api' THEN 'sales_worker' ELSE 'sales_api' END::name,'MEMBER')
+ AND NOT has_table_privilege('crm.schema_version','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+ AND NOT EXISTS (
+ SELECT FROM pg_class c JOIN pg_constraint k ON k.conrelid=c.oid
+ WHERE c.relnamespace='crm'::regnamespace AND k.contype='f'
+ AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname<>'schema_version')
+ AND (k.conkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')
+ OR k.confkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=k.confrelid AND attname='tenant_id')
+ OR cardinality(k.conkey)<2 OR NOT k.convalidated))
+ AND NOT EXISTS (
+ SELECT FROM pg_class c JOIN pg_index i ON i.indrelid=c.oid
+ WHERE c.relnamespace='crm'::regnamespace AND c.relname<>'schema_version'
+ AND (NOT i.indisvalid OR i.indkey[0] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')))
+ AND NOT EXISTS (
+ SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+ WHERE c.relnamespace='crm'::regnamespace AND c.relkind IN ('r','p')
+ AND a.grantee<>c.relowner AND (a.grantee NOT IN ('sales_api'::regrole,'sales_worker'::regrole)
+ OR a.is_grantable OR a.privilege_type NOT IN ('SELECT','INSERT','UPDATE','DELETE')
+ OR (c.relname='probes' AND a.grantee='sales_worker'::regrole AND a.privilege_type<>'SELECT')))
  AND NOT has_schema_privilege('crm','CREATE')
  AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[1]
  AND NOT EXISTS (

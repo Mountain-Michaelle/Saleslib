@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { config } from "@saleslib/config";
+import { readConfig } from "@saleslib/config";
 import { connect, verify } from "@saleslib/db/gateway";
 import { logFailure } from "@saleslib/observability";
 import { Hono } from "hono";
@@ -7,6 +7,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
 
+const config = readConfig(process.env);
 const api = connect(process.env.API_URL);
 const worker = connect(process.env.WORKER_URL);
 const check = () =>
@@ -22,7 +23,7 @@ app.use(
 		},
 	}),
 );
-app.route("/health", health(check));
+app.route("/", health(check));
 app.onError((error, c) => {
 	logFailure(c.get("id"), error);
 	return c.json({ status: "unavailable" }, 503);

@@ -17,3 +17,7 @@ Backend §15.1 defines the repository. Frontend §4 refines apps/web with featur
 - tests contains cross-workspace checks. infra contains provisioning and backup scripts.
 
 See [decisions](docs/adr/0001-foundation.md), [recovery](docs/runbooks/recovery.md) and the [changelog](docs/CHANGELOG.md).
+
+## Stage 0 verification
+
+See [PostgreSQL setup](docs/runbooks/postgresql.md), [threat model](docs/threat-model/README.md) and [gate evidence](docs/stage-0.md). The canonical probes are GET /health and GET /ready. Existing probe aliases remain supported. Set BUILD_SHA at build time. Run `PG_MAJOR=16 npm test` and `PG_MAJOR=17 npm test` for both CI targets.

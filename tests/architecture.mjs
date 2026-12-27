@@ -41,6 +41,17 @@ test("workspace imports use package exports and declared dependencies", () => {
 		for (const [, spec] of source.matchAll(
 			/\b(?:from\s+|import\s*\(?\s*)["']([^"']+)["']/g,
 		)) {
+			if (spec === "pg" || spec.startsWith("pg/"))
+				assert.ok(file.startsWith("packages/db/gateway/"), file);
+			if (spec.startsWith("@saleslib/db"))
+				assert.ok(
+					file === "apps/api/src/server.ts" ||
+						file === "apps/worker/src/server.ts" ||
+						file.startsWith("packages/core/"),
+					file,
+				);
+			if (file.startsWith("apps/api/src/routes/"))
+				assert.doesNotMatch(source, /\.query\s*\(/);
 			if (spec.startsWith(".")) {
 				const path = relative(root, resolve(dirname(file), spec));
 				assert.ok(!path.startsWith("../"), `${file} reaches outside ${root}`);

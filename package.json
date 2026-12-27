@@ -4,7 +4,8 @@
   "scripts": {
     "start": "node apps/api/src/server.ts",
     "test": "bash tests/gate.sh",
-    "check": "tsc --noEmit && biome check apps packages tests && node packages/db/linter/index.mjs && node --test tests/architecture.mjs"
+    "check": "tsc --noEmit && biome check apps packages tests infra && node packages/db/linter/index.mjs && node --test tests/architecture.mjs tests/security/config.ts",
+    "db:check": "node infra/check-db.ts"
   },
   "repository": {
     "type": "git",

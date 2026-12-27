@@ -16,9 +16,8 @@ const api = connect(process.env.API_URL),
 after(async () => {
 	await Promise.all([api.end(), worker.end(), owner.end()]);
 });
-const a = crypto.randomUUID(),
-	b = crypto.randomUUID(),
-	id = crypto.randomUUID();
+const [a, b] = (process.env.TEST_TENANTS ?? "").split(",");
+const id = crypto.randomUUID();
 test("both runtime roles pass, owner refused", async () => {
 	await verify(api, "sales_api");
 	await verify(worker, "sales_worker");
@@ -89,12 +88,19 @@ test("live Chromium checks readiness, failure and recovery", {
 		assert.deepEqual(await r?.json(), { status: body });
 	}
 	await check("/health/ready", 200, "ready");
+	await check("/ready", 200, "ready");
 	try {
 		await owner.query("create policy extra on crm.probes using (true)");
 		await check("/health/ready", 503, "unavailable");
 		await check("/health/live", 200, "live");
+		await check("/ready", 503, "unavailable");
+		const live = await page.goto(`${base}/health`);
+		assert.ok(live);
+		assert.equal(live.status(), 200);
+		assert.match((await live.json()).version, /^\d+\.\d+\.\d+$/);
 	} finally {
 		await owner.query("drop policy if exists extra on crm.probes");
 	}
 	await check("/health/ready", 200, "ready");
+	await check("/ready", 200, "ready");
 });
