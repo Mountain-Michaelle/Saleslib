@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash tests/migrations/neon.sh
 export APP_ENV=test PORT=0
 admin=$(openssl rand -hex 24)
 api=$(openssl rand -hex 24)

@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { chromium } from "@playwright/test";
+import {
+	connect,
+	withTenantTransaction as tx,
+	verify,
+} from "@saleslib/db/gateway";
+
+let phase = "credential validation";
+function secret(name: string) {
+	const value = process.env[name];
+	delete process.env[name];
+	if (!value) {
+		phase = `missing ${name}`;
+		throw Error("Missing credential");
+	}
+	return value;
+}
+const roles = ["migrator", "sales_api", "sales_worker"] as const;
+type Role = (typeof roles)[number];
+type Pool = ReturnType<typeof connect>;
+async function transaction(
+	pool: Pool,
+	run: (
+		query: (sql: string, args?: string[]) => Promise<Record<string, string>[]>,
+	) => Promise<void>,
+) {
+	const c = await pool.connect();
+	try {
+		await c.query("BEGIN");
+		await c.query(
+			"SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='30s'",
+		);
+		await run(async (sql, args) => (await c.query(sql, args)).rows);
+		await c.query("COMMIT");
+	} catch (error) {
+		await c.query("ROLLBACK");
+		throw error;
+	} finally {
+		c.release();
+	}
+}
+
+async function bootstrap(admin: Pool, passwords: Record<Role, string>) {
+	await transaction(admin, async (query) => {
+		await query("SELECT pg_advisory_xact_lock(hashtext('saleslib:stage0'))");
+		const existing = await query(
+			"SELECT rolname FROM pg_roles WHERE rolname IN ('migrator','sales_api','sales_worker')",
+		);
+		const [schema] = await query(
+			"SELECT nspowner::regrole::text AS owner FROM pg_namespace WHERE nspname='crm'",
+		);
+		if (existing.length || schema) {
+			assert.equal(existing.length, 3);
+			assert.equal(schema?.owner, "migrator");
+			return;
+		}
+		// Only initialize an empty staging target. Never reset existing passwords.
+		for (const role of roles) {
+			phase = `create ${role}`;
+			const [ddl] = await query(
+				"SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', $1::text,$2::text) AS stmt",
+				[role, passwords[role]],
+			);
+			await query(ddl.stmt);
+		}
+		phase = "create restricted schema";
+		await query("GRANT migrator TO CURRENT_USER");
+		await query("CREATE SCHEMA crm AUTHORIZATION migrator");
+		await query("REVOKE migrator FROM CURRENT_USER");
+	});
+}
+async function migrate(owner: Pool) {
+	await transaction(owner, async (query) => {
+		await query("SELECT pg_advisory_xact_lock(hashtext('saleslib:stage0'))");
+		const [version] = await query(
+			"SELECT to_regclass('crm.schema_version') AS name",
+		);
+		if (!version.name)
+			await query(
+				readFileSync("packages/db/migrations/0001_schema_version.sql", "utf8"),
+			);
+		const rows = await query("SELECT version::text FROM crm.schema_version");
+		assert.deepEqual(rows, [{ version: "1" }]);
+	});
+}
+
+async function isolation(owner: Pool, api: Pool, worker: Pool) {
+	const table = `crm.stage0_${crypto.randomUUID().replaceAll("-", "")}`;
+	const fixture = readFileSync("tests/isolation/probe.sql", "utf8").replaceAll(
+		"crm.probes",
+		table,
+	);
+	await transaction(owner, async (query) => {
+		await query(fixture);
+	});
+	try {
+		await verify(api, "sales_api");
+		await verify(worker, "sales_worker");
+		const tenants = [crypto.randomUUID(), crypto.randomUUID()];
+		const id = crypto.randomUUID();
+		for (const tenant of tenants)
+			await tx(api, tenant, (c) =>
+				c.query(
+					`INSERT INTO ${table}(tenant_id,id,label) VALUES($1,$2,$1::uuid::text)`,
+					[tenant, id],
+				),
+			);
+		for (const pool of [api, worker]) {
+			await Promise.all(
+				Array.from({ length: 8 }, (_, i) => {
+					const tenant = tenants[i % 2];
+					return tx(pool, tenant, async (c) => {
+						assert.deepEqual(
+							(await c.query(`SELECT label FROM ${table}`)).rows,
+							[{ label: tenant }],
+						);
+					});
+				}),
+			);
+			assert.equal((await pool.query(`SELECT * FROM ${table}`)).rowCount, 0);
+		}
+		await assert.rejects(
+			tx(api, tenants[0], (c) =>
+				c.query(
+					`INSERT INTO ${table}(tenant_id,id,label) VALUES ($1,$2,'forged')`,
+					[tenants[1], crypto.randomUUID()],
+				),
+			),
+			{ code: "42501" },
+		);
+		await assert.rejects(
+			tx(worker, tenants[0], (c) => c.query(`DELETE FROM ${table}`)),
+			{ code: "42501" },
+		);
+	} finally {
+		await owner.query(`DROP TABLE ${table}`);
+	}
+}
+async function browserCheck(api: string, worker: string) {
+	const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
+		env: {
+			APP_ENV: "test",
+			PORT: "0",
+			API_URL: api,
+			WORKER_URL: worker,
+			BUILD_SHA: process.env.GITHUB_SHA,
+		},
+		stdio: ["ignore", "pipe", "ignore"],
+	});
+	try {
+		const lines = createInterface({ input: child.stdout });
+		const [line] = await Promise.race([
+			once(lines, "line"),
+			once(child, "exit").then(() => {
+				throw Error("API startup");
+			}),
+		]);
+		const browser = await chromium.launch({
+			executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+		});
+		try {
+			const page = await browser.newPage();
+			for (const [route, state] of [
+				["health", "live"],
+				["ready", "ready"],
+			]) {
+				const response = await page.goto(
+					`http://127.0.0.1:${JSON.parse(line).port}/${route}`,
+				);
+				assert.ok(response);
+				assert.equal(response.status(), 200);
+				assert.equal((await response.json()).status, state);
+			}
+		} finally {
+			await browser.close();
+		}
+	} finally {
+		child.kill();
+	}
+}
+async function main() {
+	const url = new URL(secret("NEON_ADMIN_URL").trim());
+	const passwords = {
+		migrator: secret("MIGRATOR_PASSWORD"),
+		sales_api: secret("SALES_API_PASSWORD"),
+		sales_worker: secret("SALES_WORKER_PASSWORD"),
+	};
+	assert.equal(new Set(Object.values(passwords)).size, 3);
+	const local = process.argv[2] === "--local-rehearsal";
+	if (local) assert.equal(url.hostname, "127.0.0.1");
+	else {
+		assert.match(url.hostname, /^ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech$/);
+		url.hostname = url.hostname.replace(/-pooler\./, ".");
+	}
+	function runtime(role: Role, pooled = false) {
+		const target = new URL(url);
+		target.username = role;
+		target.password = encodeURIComponent(passwords[role]);
+		if (pooled) target.hostname = target.hostname.replace(".", "-pooler.");
+		return target.href;
+	}
+	phase = "admin connection";
+	const admin = connect(url.href);
+	try {
+		await bootstrap(admin, passwords);
+	} finally {
+		await admin.end();
+	}
+	phase = "schema v1 migration";
+	const owner = connect(runtime("migrator"));
+	try {
+		await migrate(owner);
+		for (const pooled of local ? [false] : [false, true]) {
+			phase = pooled ? "pooled isolation" : "direct isolation";
+			const api = connect(runtime("sales_api", pooled)),
+				worker = connect(runtime("sales_worker", pooled));
+			try {
+				await isolation(owner, api, worker);
+			} finally {
+				await Promise.all([api.end(), worker.end()]);
+			}
+			console.log(phase, "passed");
+		}
+	} finally {
+		await owner.end();
+	}
+	phase = "Chromium API probes";
+	await browserCheck(
+		runtime("sales_api", !local),
+		runtime("sales_worker", !local),
+	);
+	console.log("Chromium health and readiness passed");
+}
+main().catch((error) => {
+	const code =
+		typeof error?.code === "string" && /^[A-Z0-9_]{5,30}$/.test(error.code)
+			? error.code
+			: "configuration";
+	console.error(`::error::Stage 0 failed during ${phase} (${code})`);
+	process.exitCode = 1;
+});

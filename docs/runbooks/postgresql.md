@@ -18,3 +18,11 @@ Use a dedicated database and separate projects for staging and production. Use s
 Use sales_worker in the worker URL. Direct Supabase connections may need IPv6. If unavailable use the provider's session pool for administration where supported. Remote TLS always validates the server certificate. For private roots set NODE_EXTRA_CA_CERTS to the trusted provider CA file before starting Node. The pg driver enables SCRAM channel binding when offered but cannot enforce a binding-only policy. Use endpoints requiring SCRAM-PLUS if that guarantee is necessary.
 
 DB_POOL_MAX defaults to 4 per pool. Budget two pools per API replica plus worker, migrations, monitoring and administrative headroom. Start with 1 per pool for previews. Set transaction timeouts locally and avoid session state and named prepared statements. A successful direct connection alone does not certify a hosted pooler.
+
+## Neon Stage 0
+
+Use a dedicated empty Neon staging branch. In the GitHub staging environment set NEON_ADMIN_URL to the direct PostgreSQL URI and MIGRATOR_PASSWORD, SALES_API_PASSWORD and SALES_WORKER_PASSWORD to three independent passwords. Supply raw passwords in the separate fields. The script URL-encodes them. Do not put credentials in the repository.
+
+The Guardrails workflow runs the Neon job only after both disposable PostgreSQL gates succeed, on manual dispatch from main or a main push whose head commit includes `[neon-stage0]`. Limit staging deployments to main and restrict who can approve them. The admin login must be able to create roles and the crm schema. Initialization leaves existing passwords untouched and rejects partial role sets. Resolve mismatches with the database administrator before rerunning. Remove the administrator secret after bootstrap and restore it only for an authorized provisioning run.
+
+The migrator installs schema version 1 once. Each direct and pooled check creates a unique stage0_ table containing two synthetic tenants, tests scoped reads and denied writes, then drops only that table. After an interrupted run, check for leftover stage0_ tables before retrying. Chromium probes the test-mode Hono process on the runner using pooled runtime roles. This does not deploy the API or verify managed backup retention.

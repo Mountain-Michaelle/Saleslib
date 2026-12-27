@@ -1,5 +1,5 @@
 name: Guardrails
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -26,3 +26,32 @@ jobs:
       - run: |
           export CHROMIUM_PATH="$(node -p "require('@playwright/test').chromium.executablePath()")"
           npm test
+  neon:
+    name: Neon Stage 0
+    needs: verify
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[neon-stage0]')))
+    environment: staging
+    concurrency: neon-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: Provision and verify Neon direct and pooled access
+        env:
+          NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}
+          MIGRATOR_PASSWORD: ${{ secrets.MIGRATOR_PASSWORD }}
+          SALES_API_PASSWORD: ${{ secrets.SALES_API_PASSWORD }}
+          SALES_WORKER_PASSWORD: ${{ secrets.SALES_WORKER_PASSWORD }}
+        run: |
+          export CHROMIUM_PATH="$(node -p "require('@playwright/test').chromium.executablePath()")"
+          node infra/neon.ts
