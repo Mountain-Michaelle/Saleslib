@@ -14,3 +14,9 @@ export const contactKey = (
 	role: string,
 	id: string,
 ) => [user, tenant, "contact", role, id] as const;
+export const recordKey = (
+	user: string,
+	tenant: string,
+	role: string,
+	path: string,
+) => [user, tenant, "records", role, path] as const;

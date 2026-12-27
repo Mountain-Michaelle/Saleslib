@@ -599,7 +599,11 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await accessible();
 	let calls = 0;
 	ui.on("request", (request) => {
-		if (request.url().includes("/api/v1/contacts")) calls++;
+		if (
+			request.url().includes("/api/v1/contacts") &&
+			!request.url().includes("limit=5&")
+		)
+			calls++;
 	});
 	await ui.getByRole("link", { name: "Contacts" }).click();
 	const list = ui.getByRole("region", { name: "Contacts" });

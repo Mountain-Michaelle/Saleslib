@@ -121,3 +121,9 @@ export function Select({
 		</select>
 	);
 }
+export function Input(props: ComponentProps<"input">) {
+	return <input {...props} />;
+}
+export function TextArea(props: ComponentProps<"textarea">) {
+	return <textarea {...props} />;
+}

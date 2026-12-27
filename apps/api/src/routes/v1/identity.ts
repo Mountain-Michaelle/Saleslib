@@ -1,7 +1,24 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { lifecycle } from "@saleslib/contracts/v1/contacts";
+import {
+	type Action,
+	actions,
+	resources,
+	uuid,
+} from "@saleslib/contracts/v1/crm";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
-import { type Collection, listRecords } from "@saleslib/core/crm";
+import {
+	type Collection,
+	type Context as ContextCRM,
+	context,
+	details,
+	listRecords,
+	mutate,
+	Rejection,
+	reference,
+	referenceNames,
+	samples,
+} from "@saleslib/core/crm";
 import type { identity } from "@saleslib/core/identity";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -20,7 +37,11 @@ const info = (c: C) => ({
 	requestId: c.get("id"),
 	ip: getConnInfo(c).remote.address ?? "127.0.0.1",
 });
-function deny(c: C, status: 400 | 401 | 403 | 404 | 429 | 503, code: string) {
+function deny(
+	c: C,
+	status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 503,
+	code: string,
+) {
 	return c.json(
 		failure.parse({
 			error: {
@@ -47,8 +68,12 @@ export function identityRoutes(
 		if (
 			c.req.header("X-Tenant-Id") !== undefined ||
 			[...new URL(c.req.url).searchParams.keys()].some((k) =>
-				/\/(contacts|accounts|deals|tasks|activities)$/.test(c.req.path)
+				/\/(contacts|accounts|deals|tasks|activities|pipelines|pipeline-stages|lead-sources|tenant-settings|teams|members|tags|currencies)$/.test(
+					c.req.path,
+				)
 					? !["limit", "cursor"].includes(k) &&
+						!(k === "overdue" && c.req.path.endsWith("/tasks")) &&
+						!(k === "pipeline_id" && c.req.path.endsWith("/deals")) &&
 						!(k === "lifecycle_status" && c.req.path.endsWith("/contacts"))
 					: k !== "cursor" || !c.req.path.endsWith("/audit-events"),
 			)
@@ -101,12 +126,21 @@ export function identityRoutes(
 		)
 			return deny(c, 400, "invalid_cursor");
 		const params = new URL(c.req.url).searchParams;
+		const pipeline = params.get("pipeline_id") ?? undefined;
+		if (
+			pipeline !== undefined &&
+			(!uuid.safeParse(pipeline).success ||
+				params.getAll("pipeline_id").length > 1)
+		)
+			return deny(c, 400, "invalid_request");
 		const status = params.get("lifecycle_status") ?? undefined;
 		if (
 			status !== undefined &&
 			(params.getAll("lifecycle_status").length !== 1 ||
 				!lifecycle.safeParse(status).success)
 		)
+			return deny(c, 400, "invalid_request");
+		if (params.has("overdue") && params.getAll("overdue").join() !== "true")
 			return deny(c, 400, "invalid_request");
 		const raw = params.get("limit") ?? "50";
 		if (
@@ -121,7 +155,17 @@ export function identityRoutes(
 					token,
 					action !== "audit" && action !== "session" && action !== "logout"
 						? (db, who) =>
-								listRecords(db, who, cursor, Number(raw), action, id, status)
+								listRecords(
+									db,
+									who,
+									cursor,
+									Number(raw),
+									action,
+									id,
+									status,
+									pipeline,
+									params.has("overdue"),
+								)
 						: action,
 					info(c),
 					cursor,
@@ -151,5 +195,107 @@ export function identityRoutes(
 		app.get(`/${name}/:id`, (c) => access(c, name, c.req.param("id")));
 	}
 	app.get("/audit-events", (c) => access(c, "audit"));
+	async function crm(
+		c: C,
+		run: (
+			ctx: ContextCRM,
+			key: string,
+			body: unknown,
+		) => Promise<{ body: unknown; status: 200 | 201 }>,
+	) {
+		const token = getCookie(c, cookie);
+		if (!token) return deny(c, 401, "session_required");
+		const key = c.req.header("Idempotency-Key") ?? "";
+		let body: unknown;
+		if (c.req.method !== "GET") {
+			if (
+				!key ||
+				key.length > 255 ||
+				!key.trim() ||
+				c.req.header("content-type")?.split(";")[0] !== "application/json" ||
+				new URL(c.req.url).search
+			)
+				return deny(c, 400, "invalid_request");
+			body = await c.req.json().catch(() => null);
+			if (!body || typeof body !== "object" || Array.isArray(body))
+				return deny(c, 400, "invalid_request");
+		}
+		try {
+			const result = await service.access(
+				token,
+				async (db, who) => run(await context(db, who, c.get("id")), key, body),
+				info(c),
+			);
+			if (!result?.page || !("body" in result.page))
+				return deny(c, 401, "session_required");
+			c.header("X-Tenant-Id", result.who.tenant_id);
+			return c.json(result.page.body as object, result.page.status);
+		} catch (error) {
+			if (error instanceof Rejection)
+				return deny(c, error.status, error.message);
+			if (error instanceof Error && error.message === "Assignment denied")
+				return deny(c, 403, "assignment_denied");
+			if (error instanceof Error && error.message === "Usage change denied")
+				return deny(c, 403, "limit_reached");
+			if (error instanceof RangeError) return deny(c, 422, "invalid_fields");
+			const code = (error as { code?: string }).code;
+			if (code === "55P03" || code === "40P01")
+				return deny(c, 409, "in_progress");
+			if (code === "23505") return deny(c, 409, "duplicate");
+			if (code?.startsWith("22") || code?.startsWith("23"))
+				return deny(c, 422, "invalid_fields");
+			throw error;
+		}
+	}
+	for (const name of referenceNames) {
+		app.get(`/${name}`, (c) => {
+			const params = new URL(c.req.url).searchParams;
+			const cursor = params.get("cursor") ?? undefined;
+			if (
+				params.getAll("cursor").length > 1 ||
+				params.getAll("limit").length > 1 ||
+				(cursor && !uuid.safeParse(cursor).success) ||
+				!/^([1-9][0-9]?|1[0-9]{2}|200)$/.test(params.get("limit") ?? "50")
+			)
+				return deny(c, 400, "invalid_request");
+			return crm(c, async (ctx) => ({
+				status: 200,
+				body: await reference(
+					ctx,
+					name,
+					cursor,
+					Number(params.get("limit") ?? 50),
+				),
+			}));
+		});
+	}
+	app.post("/pipelines/samples", (c) =>
+		crm(c, (ctx, key, body) =>
+			Object.keys(body as object).length
+				? Promise.reject(new Rejection(400, "invalid_request"))
+				: samples(ctx, key),
+		),
+	);
+	for (const n of resources) {
+		app.get(`/${n}/:id/overview`, (c) =>
+			crm(c, async (ctx) => ({
+				status: 200,
+				body: await details(ctx, n, c.req.param("id")),
+			})),
+		);
+		const command = (c: C, a: Action, id?: string) => {
+			if (id !== undefined && !uuid.safeParse(id).success)
+				return deny(c, 400, "invalid_request");
+			return crm(c, (ctx, key, body) => mutate(ctx, n, id, a, body, key));
+		};
+		app.post(`/${n}`, (c) => command(c, "create"));
+		app.patch(`/${n}/:id`, (c) => command(c, "update", c.req.param("id")));
+		app.delete(`/${n}/:id`, (c) => command(c, "delete", c.req.param("id")));
+		for (const action of actions.slice(3))
+			app.post(`/${n}/:id/${action}`, (c) =>
+				command(c, action, c.req.param("id")),
+			);
+	}
+
 	return app;
 }

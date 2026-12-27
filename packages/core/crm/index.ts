@@ -45,6 +45,8 @@ export async function listRecords(
 	collection: Collection,
 	id?: string,
 	status?: string,
+	pipeline?: string,
+	overdue = false,
 ) {
 	if (!Object.hasOwn(records, collection)) throw Error("Unknown collection");
 	const spec = records[collection];
@@ -70,8 +72,12 @@ export async function listRecords(
 	);
 	if (predicate === "FALSE") return { items: [], next_cursor: null };
 	const where = ["c.tenant_id=$1", "c.deleted_at IS NULL", predicate];
+	if (collection === "deals" && pipeline)
+		where.push(`c.pipeline_id=$${values.push(pipeline)}`);
 	if (collection === "contacts" && status)
 		where.push(`c.lifecycle_status=$${values.push(status)}`);
+	if (collection === "tasks" && overdue)
+		where.push("c.status='open' AND c.due_at<now()");
 	if (id) where.push(`c.id=$${values.push(id)}`);
 	if (cursor) where.push(`c.id>$${values.push(cursor)}`);
 	const { rows } = await c.query(
@@ -85,3 +91,6 @@ WHERE ${where.join(" AND ")} ORDER BY c.id LIMIT $2`,
 	});
 }
 export { requireTaskDestination, taskMoveOffer } from "./assignment.ts";
+export { details, reference, referenceNames } from "./details.ts";
+export { type Context, context, Rejection } from "./transaction.ts";
+export { mutate, samples } from "./write.ts";

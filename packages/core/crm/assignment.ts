@@ -6,7 +6,7 @@ const parents = ["account", "contact", "deal"] as const;
 type Links = Partial<Record<`${Parent}_id`, string | null>>;
 
 // Resolve the destination inside the tenant transaction, never from a request role.
-async function destination(
+export async function destination(
 	c: TenantQuery,
 	tenant: string,
 	id: string,
@@ -64,7 +64,7 @@ export async function requireTaskDestination(
 
 // Called after changing the record owner, before commit. Return an offer only,
 // leaving tasks untouched until accepted and revalidated.
-export async function taskMoveOffer(
+export async function eligibleTasks(
 	c: TenantQuery,
 	tenant: string,
 	actorId: string,
@@ -91,17 +91,17 @@ export async function taskMoveOffer(
 		rules.push(
 			`(task.created_by=$4 OR EXISTS (SELECT FROM crm.team_members m WHERE m.tenant_id=$1 AND m.membership_id=task.assignee_id AND m.team_id=ANY($${values.push(scope.teamIds)}::uuid[])))`,
 		);
-	const {
-		rows: [offer],
-	} = await c.query(
-		`SELECT count(*)::int AS count FROM crm.tasks task
+	const { rows } = await c.query<{ id: string; version: number }>(
+		`SELECT task.id,task.version FROM crm.tasks task
  JOIN crm.${entity}s parent ON parent.tenant_id=task.tenant_id AND parent.id=task.${entity}_id
  JOIN crm.memberships actor ON actor.tenant_id=task.tenant_id AND actor.id=$4 AND actor.status='active'
  WHERE task.tenant_id=$1 AND parent.id=$2 AND parent.owner_id=$3 AND task.assignee_id<>$3
  AND task.status='open' AND task.deleted_at IS NULL AND ${rules.join(" AND ")}`,
 		values,
 	);
-	return offer.count
-		? { assignee_id: newOwner, open_tasks: offer.count }
-		: null;
+	return rows;
+}
+export async function taskMoveOffer(...args: Parameters<typeof eligibleTasks>) {
+	const rows = await eligibleTasks(...args);
+	return rows.length ? { assignee_id: args[5], open_tasks: rows.length } : null;
 }

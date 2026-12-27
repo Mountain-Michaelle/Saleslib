@@ -37,7 +37,30 @@ app.route("/", health(check));
 const root = "apps/web/dist";
 app.get("/assets/*", serveStatic({ root }));
 app.get("/mark.svg", serveStatic({ root }));
-for (const path of ["/", "/sign-in", "/contacts", "/contacts/:id"])
+for (const path of [
+	"/",
+	"/sign-in",
+	"/contacts",
+	"/contacts/:id",
+	"/accounts",
+	"/accounts/:id",
+	"/deals",
+	"/deals/:id",
+	"/activities",
+	"/activities/:id",
+	"/tasks",
+	"/tasks/:id",
+	"/pipelines",
+	"/pipelines/:id",
+	"/pipeline-stages",
+	"/pipeline-stages/:id",
+	"/tags",
+	"/tags/:id",
+	"/lead-sources",
+	"/lead-sources/:id",
+	"/tenant-settings",
+	"/tenant-settings/:id",
+])
 	app.get(path, serveStatic({ path: `${root}/index.html` }));
 
 const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];

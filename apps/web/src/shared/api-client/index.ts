@@ -20,7 +20,7 @@ export class ApiError extends Error {
 			: null;
 	}
 }
-async function request(
+export async function request(
 	path: string,
 	init: RequestInit,
 	expectedTenant?: string,
