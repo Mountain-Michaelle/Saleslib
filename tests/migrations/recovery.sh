@@ -1,7 +1,6 @@
 #!/bin/sh
 # Runs as postgres inside the disposable database container only.
 set -eu
-pg_dump -Fc postgres > /tmp/backup.dump
 createdb restored
 pg_restore -e -d restored /tmp/backup.dump
 test "$(psql -At restored -c 'select count(distinct tenant_id) from crm.probes')" = 2

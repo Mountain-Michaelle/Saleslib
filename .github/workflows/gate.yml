@@ -21,6 +21,7 @@ jobs:
       - run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 dir /repo --redact --no-banner
       - run: npm ci
       - run: npm run check
+      - run: sudo apt-get update && sudo apt-get install -y age
       - run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium
       - run: |
@@ -55,3 +56,8 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(node -p "require('@playwright/test').chromium.executablePath()")"
           node infra/neon.ts
+      - run: sudo apt-get update && sudo apt-get install -y age && docker pull postgres:18-alpine
+      - name: Verify encrypted Neon archive
+        run: bash infra/verify-dump.sh
+        env:
+          NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}

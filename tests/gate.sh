@@ -26,6 +26,7 @@ node --test tests/isolation/e2e.ts
 node --test tests/isolation/matrix.ts
 bash tests/isolation/pooler.sh "$db"
 bash tests/security/tls.sh "$db"
+bash tests/migrations/encrypted.sh "$db"
 docker exec -i -u postgres "$db" sh < tests/migrations/recovery.sh
 export API_URL="${API_URL%/*}/restored" WORKER_URL="${WORKER_URL%/*}/restored"
 export MIGRATOR_URL="${MIGRATOR_URL%/*}/restored"

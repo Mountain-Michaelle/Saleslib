@@ -4,7 +4,7 @@ Backend blueprint 4.2 §15.3 and §16, stage 0. This branch currently exposes he
 
 ## Verification
 
-Use Node 24.22.3, Docker and Chromium. Run `npm ci`, `npm run check`, `npm audit --audit-level=high` and `npm test`. Set CHROMIUM_PATH if Chromium is outside /usr/bin. The gate creates a disposable PostgreSQL 17 server with random credentials, migrates from empty, tests the gateway and live Hono process, restores a logical backup into a new database, checks both roles again and verifies a physical backup. Docker removes the container on exit. The temporary extra policy deliberately generates one error log.
+Use Node 24.22.3, age (including age-keygen), Docker and Chromium. Run `npm ci`, `npm run check`, `npm audit --audit-level=high` and `npm test`. Set CHROMIUM_PATH if Chromium is outside /usr/bin. The gate creates a disposable PostgreSQL 17 server with random credentials, migrates from empty, tests the gateway and live Hono process, restores a logical backup into a new database, checks both roles again and verifies a physical backup. Docker removes the container on exit. The temporary extra policy deliberately generates one error log.
 
 For a persistent local database use a dedicated empty PostgreSQL 17 cluster. Run infra/bootstrap.sql once as administrator with psql variables migrator, api and worker supplied privately. Apply packages/db/migrations/0001_schema_version.sql once as migrator in one transaction. Set API_URL and WORKER_URL to the respective PostgreSQL connection strings, APP_ENV=local and PORT=3000. Run npm start. GET /health/live and /health/ready should both return 200. Bind locally behind a proxy. Collect JSON stderr by request ID and alert on readiness failures. Production startup is disabled pending full configuration validation.
 
