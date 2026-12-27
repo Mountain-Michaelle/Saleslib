@@ -6,4 +6,11 @@ export const contactsKey = (
 	tenant: string,
 	role: string,
 	cursor?: string,
-) => [user, tenant, "contacts", role, cursor] as const;
+	status?: string,
+) => [user, tenant, "contacts", role, cursor, status] as const;
+export const contactKey = (
+	user: string,
+	tenant: string,
+	role: string,
+	id: string,
+) => [user, tenant, "contact", role, id] as const;

@@ -145,3 +145,4 @@ export function matchesRecord(
 			return false;
 	}
 }
+export { changeUsage } from "./usage.ts";

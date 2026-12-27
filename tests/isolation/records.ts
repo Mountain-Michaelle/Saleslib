@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { changeUsage } from "@saleslib/core/authz";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 
 test("CRM constraints reject mismatched records and preserve precision and history", async (t) => {
@@ -126,4 +127,96 @@ test("CRM constraints reject mismatched records and preserve precision and histo
 		assert.ok((await run(`select id from crm.${table}`)).rows.length);
 		assert.equal((await run(`select id from crm.${table}`, [], b)).rowCount, 0);
 	}
+	const plan = randomUUID(),
+		tag = randomUUID();
+	await run("insert into crm.tags(tenant_id,id,name) values($1,$2,'Pilot')", [
+		a,
+		tag,
+	]);
+	await assert.rejects(
+		run("insert into crm.tags(tenant_id,name) values($1,'pilot')", [a]),
+		{ code: "23505" },
+	);
+	await run(
+		"insert into crm.contact_tags(tenant_id,tag_id,contact_id) values($1,$2,$3)",
+		[a, tag, contact],
+	);
+	await assert.rejects(
+		run(
+			"insert into crm.contact_tags(tenant_id,tag_id,contact_id) values($1,$2,$3)",
+			[a, tag, foreign],
+		),
+		{ code: "23503" },
+	);
+	await run("update crm.tags set deleted_at=now() where id=$1", [tag]);
+	await run("insert into crm.tags(tenant_id,name) values($1,'pilot')", [a]);
+	assert.equal((await run("select * from crm.contact_tags")).rowCount, 1);
+	const settings =
+		"insert into crm.tenant_settings(tenant_id,timezone,default_currency,locale) values($1,'Africa/Lagos','NGN','en-NG')";
+	await run(settings, [a]);
+	await assert.rejects(run(settings, [a]), { code: "23505" });
+	assert.equal(
+		(
+			await run(
+				"select to_char(timestamptz '2026-01-01 23:30:00+00' at time zone timezone,'YYYY-MM-DD') as day from crm.tenant_settings",
+			)
+		).rows[0].day,
+		"2026-01-02",
+	);
+	await run(
+		"insert into crm.plans(id,code,name,price_minor,currency,billing_interval,is_active) values($1,$1::uuid::text,'Test',0,'NGN','month',true)",
+		[plan],
+	);
+	const subscribe =
+		"insert into crm.subscriptions(tenant_id,plan_id,status) values($1,$2,'trialing')";
+	await run(subscribe, [a, plan]);
+	await assert.rejects(run(subscribe, [a, plan]), { code: "23505" });
+	for (const metric of ["seats", "contacts"] as const) {
+		const change = (delta: 1 | -1) =>
+			tx(owner, a, (c) => changeUsage(c, a, metric, delta));
+		await run(
+			"insert into crm.usage_counters(tenant_id,metric_key,period_start,value) values($1,$2,'epoch',0)",
+			[a, metric],
+		);
+		await assert.rejects(change(1), /denied/);
+		await run(
+			"insert into crm.plan_entitlements(plan_id,key,int_value) values($1,$2,1)",
+			[plan, metric === "contacts" ? "contacts_max" : metric],
+		);
+		const race = await Promise.allSettled([change(1), change(1)]);
+		assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
+		assert.equal(
+			(
+				await run("select value from crm.usage_counters where metric_key=$1", [
+					metric,
+				])
+			).rows[0].value,
+			"1",
+		);
+		await change(-1);
+		await assert.rejects(change(-1), /denied/);
+		await assert.rejects(
+			tx(owner, a, async (c) => {
+				await changeUsage(c, a, metric, 1);
+				throw Error("rollback");
+			}),
+			/rollback/,
+		);
+		assert.equal(
+			(
+				await run("select value from crm.usage_counters where metric_key=$1", [
+					metric,
+				])
+			).rows[0].value,
+			"0",
+		);
+	}
+	for (const name of [
+		"tags",
+		"contact_tags",
+		"tenant_settings",
+		"subscriptions",
+		"usage_counters",
+	])
+		assert.equal((await run(`select * from crm.${name}`, [], b)).rowCount, 0);
 });

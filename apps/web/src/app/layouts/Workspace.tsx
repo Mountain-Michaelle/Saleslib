@@ -58,7 +58,7 @@ function History({ user, tenant }: { user: string; tenant: string }) {
 }
 export default function Workspace({ bar }: { bar: ReactNode }) {
 	const session = useTenant();
-	const contacts = useLocation().pathname === "/contacts";
+	const contacts = useLocation().pathname.startsWith("/contacts");
 	const audit = usePermission("audit");
 	const { logout } = useAuth();
 	const [failed, setFailed] = useState(false);

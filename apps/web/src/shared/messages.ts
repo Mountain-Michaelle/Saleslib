@@ -1,5 +1,15 @@
 export const copy = {
 	contacts: "Contacts",
+	loadingContacts: "Loading contacts…",
+	allStages: "All statuses",
+	status: "Lifecycle status",
+	details: "Contact details",
+	close: "Close details",
+	unavailable: "Contact unavailable.",
+	firstPage: "First page",
+	invalidView: "Invalid contact view.",
+	refreshFailed:
+		"Couldn’t refresh contacts. Showing the last available results.",
 	back: "Workspace",
 	previous: "Previous",
 	next: "Next",

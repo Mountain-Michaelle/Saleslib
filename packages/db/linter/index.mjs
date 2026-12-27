@@ -1,5 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 
+const specialKeys = new Map([
+	["crm.contact_tags", "tenant_id,tag_id,contact_id"],
+	["crm.account_tags", "tenant_id,tag_id,account_id"],
+	["crm.deal_tags", "tenant_id,tag_id,deal_id"],
+	["crm.tenant_settings", "tenant_id"],
+	["crm.usage_counters", "tenant_id,metric_key,period_start"],
+	["crm.team_members", "tenant_id,team_id,membership_id"],
+]);
 for (const file of [
 	...readdirSync("packages/db/migrations")
 		.filter((x) => /^\d.*sql$/.test(x))
@@ -14,6 +22,8 @@ for (const file of [
 			[
 				"schema_version",
 				"currencies",
+				"plans",
+				"plan_entitlements",
 				"sessions",
 				"users",
 				"security_events",
@@ -23,9 +33,7 @@ for (const file of [
 			continue;
 		for (const rule of [
 			"tenant_id uuid not null",
-			table === "crm.team_members"
-				? "primary key (tenant_id,team_id,membership_id)"
-				: "primary key (tenant_id,id)",
+			`primary key (${specialKeys.get(table) ?? "tenant_id,id"})`,
 		])
 			if (!body.includes(rule)) throw Error(`${table} missing ${rule}`);
 		for (const rule of [

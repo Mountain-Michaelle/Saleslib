@@ -8,6 +8,8 @@
 	},
 	"exports": {
 		"./v1/contacts": "./v1/contacts/index.ts",
-		"./v1/identity": "./v1/identity/index.ts"
+		"./v1/identity": "./v1/identity/index.ts",
+		"./v1/accounts": "./v1/accounts/index.ts",
+		"./v1/deals": "./v1/deals/index.ts"
 	}
 }

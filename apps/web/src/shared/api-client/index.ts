@@ -1,4 +1,4 @@
-import { contactPage } from "@saleslib/contracts/v1/contacts";
+import { contact, contactPage } from "@saleslib/contracts/v1/contacts";
 import {
 	auditPage,
 	credentials,
@@ -92,11 +92,29 @@ export async function readContacts(
 	tenant: string,
 	cursor: string | undefined,
 	signal: AbortSignal,
+	status?: string,
 ) {
+	const params = new URLSearchParams();
+	if (cursor) params.set("cursor", cursor);
+	if (status) params.set("lifecycle_status", status);
 	const { data } = await request(
-		`contacts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+		`contacts${params.size ? `?${params.toString()}` : ""}`,
 		{ signal },
 		tenant,
 	);
 	return contactPage.parse(data);
+}
+export async function readContact(
+	tenant: string,
+	id: string,
+	signal: AbortSignal,
+) {
+	const { data } = await request(
+		`contacts/${encodeURIComponent(id)}`,
+		{ signal },
+		tenant,
+	);
+	const row = contact.parse(data);
+	if (row.id !== id) throw Error("contact_mismatch");
+	return row;
 }

@@ -66,7 +66,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_constraint k ON k.conrelid=c.oid
  WHERE c.relnamespace='crm'::regnamespace AND k.contype='f'
- AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('schema_version','currencies','sessions','users','security_events','login_limits'))
+ AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits'))
  AND NOT (k.confrelid='crm.tenants'::regclass AND pg_get_constraintdef(k.oid) IN ('FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id)','FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id) ON DELETE RESTRICT'))
  AND NOT (c.relname='sessions' AND pg_get_constraintdef(k.oid)='FOREIGN KEY (user_id, active_membership_id) REFERENCES crm.memberships(user_id, id)')
  AND (k.conkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')
@@ -74,8 +74,10 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR cardinality(k.conkey)<2 OR NOT k.convalidated))
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_index i ON i.indrelid=c.oid
- WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('schema_version','currencies','sessions','users','security_events','login_limits')
+ WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits')
  AND NOT (c.relname='tenants' AND i.indisunique AND pg_get_indexdef(i.indexrelid,1,true)='lower(slug)' AND i.indisvalid)
+ AND NOT (c.relname='subscriptions' AND i.indisunique AND i.indisvalid AND i.indnatts=2
+ AND pg_get_indexdef(i.indexrelid,1,true)='provider' AND pg_get_indexdef(i.indexrelid,2,true)='provider_subscription_id')
  AND NOT (c.relname='invitations' AND i.indisunique AND i.indisvalid AND i.indnatts=1 AND pg_get_indexdef(i.indexrelid,1,true)='token_hash')
  AND NOT (c.relname='memberships' AND i.indisunique AND i.indisvalid AND pg_get_indexdef(i.indexrelid,1,true)='user_id' AND pg_get_indexdef(i.indexrelid,2,true)='id')
  AND (NOT i.indisvalid OR i.indkey[0] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')))
@@ -99,22 +101,30 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND NOT EXISTS (
  SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
  WHERE c.relnamespace='crm'::regnamespace AND a.grantee<>c.relowner
- AND c.relname IN ('teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events'))
+ AND c.relname IN ('plans','plan_entitlements','tags','contact_tags','account_tags','deal_tags','subscriptions','usage_counters','tenant_settings','teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events'))
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid CROSS JOIN LATERAL aclexplode(a.attacl) g
  WHERE c.relnamespace='crm'::regnamespace AND g.grantee<>c.relowner
- AND c.relname IN ('teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events')
+ AND c.relname IN ('plans','plan_entitlements','tags','contact_tags','account_tags','deal_tags','subscriptions','usage_counters','tenant_settings','teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events')
  AND NOT (g.grantee='sales_api'::regrole AND NOT g.is_grantable AND g.privilege_type='SELECT' AND (
- (c.relname='contacts' AND a.attname IN ('tenant_id','id','owner_id','first_name','last_name','email','lifecycle_status','deleted_at'))
+ (c.relname='accounts' AND a.attname IN ('tenant_id','id','owner_id','deleted_at','name','domain','industry','phone_e164'))
+ OR (c.relname='deals' AND a.attname IN ('tenant_id','id','owner_id','deleted_at','title','pipeline_id','stage_id','amount_minor','currency','expected_close_date'))
+ OR (c.relname='contacts' AND a.attname IN ('tenant_id','id','owner_id','first_name','last_name','email','lifecycle_status','deleted_at'))
  OR (c.relname='teams' AND a.attname IN ('tenant_id','id','deleted_at'))
  OR (c.relname='team_members' AND a.attname IN ('tenant_id','team_id','membership_id')))))
- AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[4]
+ AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[6]
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
- AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('schema_version','currencies','sessions','users','security_events','login_limits') AND (
+ AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (
  NOT relrowsecurity OR NOT relforcerowsecurity
  OR NOT EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid AND contype='p'
- AND pg_get_constraintdef(k.oid)=CASE WHEN c.relname='team_members' THEN 'PRIMARY KEY (tenant_id, team_id, membership_id)' ELSE 'PRIMARY KEY (tenant_id, id)' END)
+ AND pg_get_constraintdef(k.oid)=CASE
+ WHEN c.relname='contact_tags' THEN 'PRIMARY KEY (tenant_id, tag_id, contact_id)'
+ WHEN c.relname='account_tags' THEN 'PRIMARY KEY (tenant_id, tag_id, account_id)'
+ WHEN c.relname='deal_tags' THEN 'PRIMARY KEY (tenant_id, tag_id, deal_id)'
+ WHEN c.relname='tenant_settings' THEN 'PRIMARY KEY (tenant_id)'
+ WHEN c.relname='usage_counters' THEN 'PRIMARY KEY (tenant_id, metric_key, period_start)'
+ WHEN c.relname='team_members' THEN 'PRIMARY KEY (tenant_id, team_id, membership_id)' ELSE 'PRIMARY KEY (tenant_id, id)' END)
  OR (SELECT count(*) FROM pg_policy WHERE polrelid=c.oid)<>1
  OR NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=c.oid AND polname='tenant_isolation'
  AND polcmd='*' AND pg_get_expr(polqual,polrelid)=pg_get_expr(polwithcheck,polrelid)

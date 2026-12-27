@@ -87,7 +87,13 @@ async function migrate(owner: Pool) {
 			);
 		const current = await query("SELECT version::text FROM crm.schema_version");
 		assert.equal(current.length, 1);
-		const steps = ["0002_identity", "0003_teams", "0004_records"];
+		const steps = [
+			"0002_identity",
+			"0003_teams",
+			"0004_records",
+			"0005_record_reads",
+			"0006_configuration",
+		];
 		const version = Number(current[0].version);
 		assert.ok(
 			Number.isInteger(version) && version >= 1 && version <= steps.length + 1,
@@ -96,7 +102,7 @@ async function migrate(owner: Pool) {
 			await query(readFileSync(`packages/db/migrations/${file}.sql`, "utf8"));
 		}
 		const rows = await query("SELECT version::text FROM crm.schema_version");
-		assert.deepEqual(rows, [{ version: "4" }]);
+		assert.deepEqual(rows, [{ version: "6" }]);
 	});
 }
 

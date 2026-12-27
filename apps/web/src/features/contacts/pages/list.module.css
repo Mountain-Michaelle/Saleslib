@@ -29,3 +29,30 @@
 	text-overflow: ellipsis;
 	color: var(--muted);
 }
+.name {
+	min-width: 0;
+	flex: 1;
+	display: grid;
+	align-content: center;
+	min-height: 48px;
+}
+.name:hover,
+.name[aria-current] {
+	color: var(--accent);
+}
+.detail {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	margin-bottom: 16px;
+	padding: 18px;
+	overflow-wrap: anywhere;
+}
+.filter {
+	font-size: 14px;
+	min-height: 44px;
+	padding: 0 12px;
+	background: var(--bg);
+	border: 1px solid var(--control);
+	border-radius: var(--radius);
+}

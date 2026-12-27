@@ -37,7 +37,7 @@ app.route("/", health(check));
 const root = "apps/web/dist";
 app.get("/assets/*", serveStatic({ root }));
 app.get("/mark.svg", serveStatic({ root }));
-for (const path of ["/", "/sign-in", "/contacts"])
+for (const path of ["/", "/sign-in", "/contacts", "/contacts/:id"])
 	app.get(path, serveStatic({ path: `${root}/index.html` }));
 
 const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];

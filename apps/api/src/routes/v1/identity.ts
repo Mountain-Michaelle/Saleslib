@@ -1,6 +1,7 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
+import { lifecycle } from "@saleslib/contracts/v1/contacts";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
-import { listContacts } from "@saleslib/core/crm";
+import { type Collection, listRecords } from "@saleslib/core/crm";
 import type { identity } from "@saleslib/core/identity";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -19,7 +20,7 @@ const info = (c: C) => ({
 	requestId: c.get("id"),
 	ip: getConnInfo(c).remote.address ?? "127.0.0.1",
 });
-function deny(c: C, status: 400 | 401 | 403 | 429 | 503, code: string) {
+function deny(c: C, status: 400 | 401 | 403 | 404 | 429 | 503, code: string) {
 	return c.json(
 		failure.parse({
 			error: {
@@ -46,8 +47,9 @@ export function identityRoutes(
 		if (
 			c.req.header("X-Tenant-Id") !== undefined ||
 			[...new URL(c.req.url).searchParams.keys()].some((k) =>
-				c.req.path.endsWith("/contacts")
-					? !["limit", "cursor"].includes(k)
+				/\/(contacts|accounts|deals)$/.test(c.req.path)
+					? !["limit", "cursor"].includes(k) &&
+						!(k === "lifecycle_status" && c.req.path.endsWith("/contacts"))
 					: k !== "cursor" || !c.req.path.endsWith("/audit-events"),
 			)
 		)
@@ -84,8 +86,14 @@ export function identityRoutes(
 	});
 	async function access(
 		c: C,
-		action: "session" | "audit" | "logout" | "contacts",
+		action: "session" | "audit" | "logout" | Collection,
+		id?: string,
 	) {
+		if (
+			id !== undefined &&
+			!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+		)
+			return deny(c, 400, "invalid_request");
 		const cursor = new URL(c.req.url).searchParams.get("cursor") ?? undefined;
 		if (
 			cursor !== undefined &&
@@ -93,6 +101,13 @@ export function identityRoutes(
 		)
 			return deny(c, 400, "invalid_cursor");
 		const params = new URL(c.req.url).searchParams;
+		const status = params.get("lifecycle_status") ?? undefined;
+		if (
+			status !== undefined &&
+			(params.getAll("lifecycle_status").length !== 1 ||
+				!lifecycle.safeParse(status).success)
+		)
+			return deny(c, 400, "invalid_request");
 		const raw = params.get("limit") ?? "50";
 		if (
 			params.getAll("cursor").length > 1 ||
@@ -104,8 +119,9 @@ export function identityRoutes(
 		const result = token
 			? await service.access(
 					token,
-					action === "contacts"
-						? (db, who) => listContacts(db, who, cursor, Number(raw))
+					action === "contacts" || action === "accounts" || action === "deals"
+						? (db, who) =>
+								listRecords(db, who, cursor, Number(raw), action, id, status)
 						: action,
 					info(c),
 					cursor,
@@ -116,11 +132,18 @@ export function identityRoutes(
 		c.header("X-Tenant-Id", result.who.tenant_id);
 		if ("denied" in result) return deny(c, 403, "forbidden");
 		if (action === "logout") return c.body(null, 204);
+		if (id !== undefined) {
+			const row = result.page?.items[0];
+			return row ? c.json(row) : deny(c, 404, "not_found");
+		}
 		return c.json("page" in result ? result.page : result.who);
 	}
 	app.get("/sessions/current", (c) => access(c, "session"));
 	app.delete("/sessions/current", (c) => access(c, "logout"));
-	app.get("/contacts", (c) => access(c, "contacts"));
+	for (const name of ["contacts", "accounts", "deals"] as const) {
+		app.get(`/${name}`, (c) => access(c, name));
+		app.get(`/${name}/:id`, (c) => access(c, name, c.req.param("id")));
+	}
 	app.get("/audit-events", (c) => access(c, "audit"));
 	return app;
 }

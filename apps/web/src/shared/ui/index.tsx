@@ -110,3 +110,14 @@ export function Appearance({
 		</fieldset>
 	);
 }
+export function Select({
+	label,
+	children,
+	...props
+}: ComponentProps<"select"> & { label: string }) {
+	return (
+		<select aria-label={label} {...props}>
+			{children}
+		</select>
+	);
+}

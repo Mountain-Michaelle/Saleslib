@@ -9,7 +9,7 @@ import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
 import { contactPage } from "@saleslib/contracts/v1/contacts";
 import { auditPage, failure, session } from "@saleslib/contracts/v1/identity";
-import { listContacts } from "@saleslib/core/crm";
+import { listRecords } from "@saleslib/core/crm";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { build } from "vite";
 
@@ -278,6 +278,8 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	assert.equal(nextPage.items.length, 200);
 	assert.ok(nextPage.items.every((r) => r.id > first.items[49].id));
 	for (const params of [
+		"lifecycle_status=other",
+		"lifecycle_status=new&lifecycle_status=lost",
 		"limit=201",
 		"cursor=bad",
 		"limit=0",
@@ -285,23 +287,119 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 		`tenant_id=${b}`,
 	])
 		assert.equal((await call(`contacts?${params}`)).status, 400);
-	for (const size of [1, 200]) {
-		let count = 0;
-		await tx(api, a, (c) =>
-			listContacts(
-				{
-					query: (sql, args) => {
-						count++;
-						return c.query(sql, args);
-					},
-				},
-				session.parse(ok.data),
-				undefined,
-				size,
-			),
-		);
-		assert.equal(count, 2);
+	const owned = randomUUID(),
+		privateId = randomUUID(),
+		deleted = randomUUID(),
+		foreign = randomUUID();
+	for (const tenant of [a, b]) {
+		await tx(owner, tenant, async (c) => {
+			const pipe = randomUUID(),
+				stage = randomUUID();
+			await c.query(
+				"insert into crm.pipelines(tenant_id,id,name,is_default) values($1,$2,'Sales',true)",
+				[tenant, pipe],
+			);
+			await c.query(
+				"insert into crm.pipeline_stages(tenant_id,id,pipeline_id,name,position,kind,probability) values($1,$2,$3,'Open',1,'open',10)",
+				[tenant, stage, pipe],
+			);
+			for (const id of tenant === a ? [owned, privateId, deleted] : [foreign]) {
+				const {
+					rows: [person],
+				} = await c.query("select id from crm.memberships where user_id=$1", [
+					id === privateId ? replacement : user,
+				]);
+				const args = [
+					tenant,
+					id,
+					person.id,
+					id === deleted ? new Date() : null,
+				];
+				await c.query(
+					"insert into crm.accounts(tenant_id,id,owner_id,deleted_at,name) values($1,$2,$3,$4,'Company')",
+					args,
+				);
+				await c.query(
+					"insert into crm.deals(tenant_id,id,owner_id,deleted_at,title,pipeline_id,stage_id,stage_changed_at,amount_minor,currency,expected_close_date) values($1,$2,$3,$4,'Sale',$5,$6,now(),9007199254740993,'NGN','2028-04-03')",
+					[...args, pipe, stage],
+				);
+			}
+		});
 	}
+	const collections = ["accounts", "deals"] as const;
+	async function checkScope(scope: "all" | "own" | "none") {
+		for (const name of collections) {
+			const res = await call(name);
+			assert.equal(res.status, 200);
+			assert.equal(res.tenant, a);
+			assert.match(res.cache ?? "", /no-store/);
+			const ids =
+				scope === "all" ? [owned, privateId] : scope === "own" ? [owned] : [];
+			assert.deepEqual(
+				res.data.items.map((row: { id: string }) => row.id),
+				ids.sort(),
+			);
+			for (const id of [privateId, owned, deleted, foreign]) {
+				const detail = await call(`${name}/${id}`);
+				if (ids.includes(id)) {
+					assert.equal(detail.status, 200);
+					assert.equal(detail.data.id, id);
+					if (name === "deals") {
+						assert.equal(detail.data.expected_close_date, "2028-04-03");
+						assert.deepEqual(detail.data.amount, {
+							amount_minor: "9007199254740993",
+							currency: "NGN",
+						});
+					}
+				} else {
+					assert.equal(detail.status, 404);
+					assert.equal(detail.data.error.code, "not_found");
+				}
+			}
+		}
+	}
+	await checkScope("all");
+	for (const name of collections) {
+		const { items, next_cursor } = (await call(`${name}?limit=1`)).data;
+		assert.equal(items.length, 1);
+		assert.equal(next_cursor, items[0].id);
+		const second = (await call(`${name}?cursor=${next_cursor}`)).data;
+		assert.equal(second.next_cursor, null);
+		assert.equal(second.items.length, 1);
+		assert.notEqual(items[0].id, second.items[0].id);
+	}
+	for (const name of [...collections, "contacts"]) {
+		for (const path of [name, `${name}/${owned}`])
+			assert.equal((await call(`${path}?tenant_id=${b}`)).status, 400);
+		assert.equal((await call(`${name}/invalid`)).status, 400);
+	}
+	assert.equal(
+		(await call("contacts/00000000-0000-4000-8000-000000000001")).status,
+		404,
+	);
+	assert.deepEqual(
+		(await call(`contacts/${first.items[0].id}`)).data,
+		first.items[0],
+	);
+	for (const collection of ["contacts", "accounts", "deals"] as const)
+		for (const size of [1, 200]) {
+			let count = 0;
+			await tx(api, a, (c) =>
+				listRecords(
+					{
+						query: (sql, args) => {
+							count++;
+							return c.query(sql, args);
+						},
+					},
+					session.parse(ok.data),
+					undefined,
+					size,
+					collection,
+				),
+			);
+			assert.equal(count, 2);
+		}
 	await tx(owner, a, (c) =>
 		c.query("update crm.memberships set role='manager' where id=$1", [member]),
 	);
@@ -314,7 +412,16 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 			.parse((await call("contacts")).data)
 			.items.every((r) => r.first_name?.startsWith("Contact ")),
 	);
+	await checkScope("own");
+	assert.equal((await call(`contacts/${first.items[0].id}`)).status, 404);
+	await tx(owner, a, (c) =>
+		c.query("update crm.memberships set role='read_only' where id=$1", [
+			member,
+		]),
+	);
+	await checkScope("own");
 	await change("delete from crm.team_members");
+	await checkScope("none");
 	assert.equal(
 		contactPage.parse((await call("contacts")).data).items.length,
 		0,
@@ -329,7 +436,11 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 			.parse((await call("contacts")).data)
 			.items.every((row) => row.first_name?.startsWith("Contact ")),
 	);
+	await checkScope("own");
 	await change("update crm.tenants set status='suspended'");
+	for (const name of [...collections, "contacts"])
+		for (const path of [name, `${name}/${owned}`])
+			assert.equal((await call(path)).status, 401);
 	assert.equal((await call(me)).status, 401);
 	assert.equal((await call("contacts")).status, 401);
 	await change("update crm.tenants set status='active'");
@@ -440,6 +551,45 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await list.getByRole("listitem").first().waitFor();
 	assert.equal(calls, 2);
 	await button("Previous").click();
+	const filter = ui.getByRole("combobox", { name: "Lifecycle status" });
+	await filter.selectOption("qualified");
+	await ui.getByText("No contacts to show.").waitFor();
+	await filter.selectOption("new");
+	await list.getByRole("link").first().waitFor();
+	assert.equal(new URL(ui.url()).search, "?lifecycle_status=new");
+	await list.focus();
+	await ui.keyboard.press("End");
+	await ui.waitForFunction(
+		() => !!document.querySelector('li[aria-posinset="50"]'),
+	);
+	const link = list.locator('li[aria-posinset="50"] a');
+	const href = await link.getAttribute("href");
+	assert.ok(href);
+	await link.click();
+	const details = ui.getByRole("region", { name: "Contact details" });
+	await details.getByText(/Lifecycle status/).waitFor();
+	assert.equal(ui.url(), base + href);
+	await accessible();
+	const offset = await list.evaluate((el) => el.scrollTop);
+	assert.ok(offset > 0);
+	await new Promise((resolve) => setTimeout(resolve, 5100));
+	const refreshed = ui.waitForResponse(
+		(r) => r.url().endsWith("/api/v1/contacts?lifecycle_status=new"),
+		{ timeout: 5000 },
+	);
+	await ui.evaluate(() => {
+		window.dispatchEvent(new Event("visibilitychange"));
+		window.dispatchEvent(new Event("visibilitychange"));
+	});
+	await refreshed;
+	assert.equal(await list.evaluate((el) => el.scrollTop), offset);
+	assert.equal(await filter.inputValue(), "new");
+	assert.equal(ui.url(), base + href);
+	await ui.reload();
+	await details.getByText(/Lifecycle status/).waitFor();
+	await ui.getByRole("link", { name: "Close details" }).click();
+	assert.equal(new URL(ui.url()).pathname, "/contacts");
+	await filter.selectOption("");
 	await ui.getByRole("link", { name: "Workspace" }).click();
 	const second = await context.newPage();
 	await second.goto(base);
