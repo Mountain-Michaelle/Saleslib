@@ -1,8 +1,11 @@
 import { Pool, type QueryResultRow } from "pg";
 import { z } from "zod";
 import { databaseOptions } from "./connection.ts";
-export function connect(url: string | undefined) {
-	const pool = new Pool(databaseOptions(url));
+export function connect(
+	url: string | undefined,
+	connectionTimeoutMillis = 8000,
+) {
+	const pool = new Pool({ ...databaseOptions(url), connectionTimeoutMillis });
 	pool.on("error", () =>
 		console.error(
 			JSON.stringify({ actor: "system", error: "idle_database_connection" }),

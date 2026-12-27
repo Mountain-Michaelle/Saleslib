@@ -47,6 +47,7 @@ async function transaction(
 
 async function bootstrap(admin: Pool, passwords: Record<Role, string>) {
 	await transaction(admin, async (query) => {
+		phase = "staging role and schema inventory";
 		await query("SELECT pg_advisory_xact_lock(hashtext('saleslib:stage0'))");
 		const existing = await query(
 			"SELECT rolname FROM pg_roles WHERE rolname IN ('migrator','sales_api','sales_worker')",
@@ -205,7 +206,7 @@ async function main() {
 		return target.href;
 	}
 	phase = "admin connection";
-	const admin = connect(url.href);
+	const admin = connect(url.href, 30000);
 	try {
 		await bootstrap(admin, passwords);
 	} finally {
@@ -240,7 +241,9 @@ main().catch((error) => {
 	const code =
 		typeof error?.code === "string" && /^[A-Z0-9_]{5,30}$/.test(error.code)
 			? error.code
-			: "configuration";
+			: /timeout|timed out/i.test(error?.message ?? "")
+				? "timeout"
+				: "configuration";
 	console.error(`::error::Stage 0 failed during ${phase} (${code})`);
 	process.exitCode = 1;
 });

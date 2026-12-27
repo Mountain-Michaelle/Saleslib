@@ -63,7 +63,6 @@ export function databaseOptions(
 				limit.parse(max),
 				limit.parse(params.get("connection_limit") ?? max),
 			),
-			connectionTimeoutMillis: 8000,
 			idleTimeoutMillis: 10000,
 			query_timeout: 10000,
 		};
