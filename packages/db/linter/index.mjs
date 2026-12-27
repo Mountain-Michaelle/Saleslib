@@ -22,7 +22,9 @@ for (const file of [
 			continue;
 		for (const rule of [
 			"tenant_id uuid not null",
-			"primary key (tenant_id,id)",
+			table === "crm.team_members"
+				? "primary key (tenant_id,team_id,membership_id)"
+				: "primary key (tenant_id,id)",
 		])
 			if (!body.includes(rule)) throw Error(`${table} missing ${rule}`);
 		for (const rule of [

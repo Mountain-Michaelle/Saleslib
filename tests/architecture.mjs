@@ -67,3 +67,12 @@ test("workspace imports use package exports and declared dependencies", () => {
 		}
 	}
 });
+test("web requests and form controls use shared boundaries", () => {
+	for (const file of globSync("apps/web/src/**/*.{ts,tsx}")) {
+		const source = readFileSync(file, "utf8");
+		if (!file.includes("/shared/api-client/"))
+			assert.doesNotMatch(source, /\b(?:fetch\s*\(|XMLHttpRequest\b)/, file);
+		if (!file.includes("/shared/ui/"))
+			assert.doesNotMatch(source, /<(?:input|select|textarea|button)\b/, file);
+	}
+});

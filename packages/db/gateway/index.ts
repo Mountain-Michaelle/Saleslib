@@ -76,6 +76,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  SELECT FROM pg_class c JOIN pg_index i ON i.indrelid=c.oid
  WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('schema_version','sessions','users','security_events','login_limits')
  AND NOT (c.relname='tenants' AND i.indisunique AND pg_get_indexdef(i.indexrelid,1,true)='lower(slug)' AND i.indisvalid)
+ AND NOT (c.relname='invitations' AND i.indisunique AND i.indisvalid AND i.indnatts=1 AND pg_get_indexdef(i.indexrelid,1,true)='token_hash')
  AND NOT (c.relname='memberships' AND i.indisunique AND i.indisvalid AND pg_get_indexdef(i.indexrelid,1,true)='user_id' AND pg_get_indexdef(i.indexrelid,2,true)='id')
  AND (NOT i.indisvalid OR i.indkey[0] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')))
  AND NOT EXISTS (
@@ -86,20 +87,21 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR (c.relname='probes' AND a.grantee='sales_worker'::regrole AND a.privilege_type<>'SELECT')))
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE c.relnamespace='crm'::regnamespace
- AND c.relname IN ('tenants','memberships','audit_events','sessions','users','security_events','login_limits')
+ AND c.relname IN ('teams','team_members','invitations','tenants','memberships','audit_events','sessions','users','security_events','login_limits')
  AND (has_any_column_privilege('sales_worker',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
  OR has_table_privilege('sales_worker',c.oid,'DELETE,TRUNCATE,TRIGGER')
  OR has_table_privilege('sales_api',c.oid,'DELETE,TRUNCATE,TRIGGER')
+ OR (c.relname IN ('teams','team_members','invitations') AND has_any_column_privilege('sales_api',c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
  OR (c.relname IN ('audit_events','security_events','memberships','tenants') AND has_any_column_privilege('sales_api',c.oid,'UPDATE'))
  OR (c.relname IN ('memberships','tenants','users') AND has_any_column_privilege('sales_api',c.oid,'INSERT'))))
  AND NOT has_schema_privilege('crm','CREATE')
- AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[2]
+ AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[3]
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
  AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('schema_version','sessions','users','security_events','login_limits') AND (
  NOT relrowsecurity OR NOT relforcerowsecurity
  OR NOT EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid AND contype='p'
- AND pg_get_constraintdef(k.oid)='PRIMARY KEY (tenant_id, id)')
+ AND pg_get_constraintdef(k.oid)=CASE WHEN c.relname='team_members' THEN 'PRIMARY KEY (tenant_id, team_id, membership_id)' ELSE 'PRIMARY KEY (tenant_id, id)' END)
  OR (SELECT count(*) FROM pg_policy WHERE polrelid=c.oid)<>1
  OR NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=c.oid AND polname='tenant_isolation'
  AND polcmd='*' AND pg_get_expr(polqual,polrelid)=pg_get_expr(polwithcheck,polrelid)

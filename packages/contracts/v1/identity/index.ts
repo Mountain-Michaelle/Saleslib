@@ -1,7 +1,10 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 export const credentials = z.strictObject({
-	email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
-	password: z.string().min(1).max(256),
+	email: z.pipe(
+		z.string().check(z.trim(), z.toLowerCase()),
+		z.email().check(z.maxLength(254)),
+	),
+	password: z.string().check(z.minLength(1), z.maxLength(256)),
 });
 export const session = z.strictObject({
 	user_id: z.uuid(),
@@ -15,11 +18,11 @@ export const auditPage = z.object({
 		z.strictObject({
 			id: z.uuid(),
 			action: z.string(),
-			actor_membership_id: z.uuid().nullable(),
+			actor_membership_id: z.nullable(z.uuid()),
 			occurred_at: z.iso.datetime(),
 		}),
 	),
-	next_cursor: z.uuid().nullable(),
+	next_cursor: z.nullable(z.uuid()),
 });
 export const failure = z.strictObject({
 	error: z.strictObject({

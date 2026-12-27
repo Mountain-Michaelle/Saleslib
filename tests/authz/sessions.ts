@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
+import { AxeBuilder } from "@axe-core/playwright";
 import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
 import { auditPage, failure, session } from "@saleslib/contracts/v1/identity";
@@ -45,6 +46,52 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 				[tenant, tenant === a ? member : randomUUID(), user],
 			);
 		});
+	const team = randomUUID();
+	const invite = (email: string) =>
+		tx(owner, a, (c) =>
+			c.query(
+				"insert into crm.invitations(tenant_id,team_id,email,role,token_hash) values($1,$2,$3,'rep',$4) returning expires_at-created_at=interval '14 days' as valid",
+				[a, team, email, randomBytes(32)],
+			),
+		);
+	await tx(owner, a, async (c) => {
+		await c.query(
+			"insert into crm.teams(tenant_id,id,name) values($1,$2,'East')",
+			[a, team],
+		);
+		await c.query(
+			"insert into crm.team_members(tenant_id,team_id,membership_id) values($1,$2,$3)",
+			[a, team, member],
+		);
+	});
+	assert.equal((await invite("new@example.org")).rows[0].valid, true);
+	await assert.rejects(invite("NEW@example.org"), { code: "23505" });
+	await assert.rejects(
+		tx(owner, a, (c) =>
+			c.query("insert into crm.teams(tenant_id,name) values($1,'east')", [a]),
+		),
+		{ code: "23505" },
+	);
+	for (const table of ["teams", "team_members", "invitations"]) {
+		assert.equal(
+			(await tx(owner, b, (c) => c.query(`select * from crm.${table}`)))
+				.rowCount,
+			0,
+		);
+		await assert.rejects(
+			tx(api, a, (c) => c.query(`select * from crm.${table}`)),
+			{ code: "42501" },
+		);
+	}
+	await assert.rejects(
+		tx(owner, b, (c) =>
+			c.query(
+				"insert into crm.team_members(tenant_id,team_id,membership_id) select tenant_id,$1,id from crm.memberships",
+				[team],
+			),
+		),
+		{ code: "23503" },
+	);
 	await tx(owner, b, (c) =>
 		c.query(
 			"insert into crm.audit_events(tenant_id,actor_type,action,entity_type,entity_id,request_id) values($1,'system','hidden','test',$2,$3)",
@@ -235,4 +282,66 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 			401,
 		);
 	assert.equal((await call("sessions", "POST", input)).status, 429);
+	const context = await browser.newContext({ colorScheme: "dark" });
+	const ui = await context.newPage();
+	ui.setDefaultTimeout(5000);
+	ui.on("pageerror", (error) => console.error(error.message));
+	const response = await ui.goto(`${base}/sign-in`);
+	assert.match(
+		response?.headers()["content-security-policy"] ?? "",
+		/frame-ancestors 'none'/,
+	);
+	const button = (name: string) =>
+		ui.getByRole("button", { name, exact: true });
+	const accessible = async () => {
+		const results = await new AxeBuilder({ page: ui })
+			.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+			.analyze();
+		assert.deepEqual(
+			results.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+			[],
+		);
+	};
+	await button("Sign in").waitFor();
+	const background = () =>
+		ui.evaluate(
+			() => getComputedStyle(document.documentElement).backgroundColor,
+		);
+	assert.equal(await background(), "rgb(10, 10, 10)");
+	await accessible();
+	await ui.emulateMedia({ colorScheme: "light" });
+	assert.equal(await background(), "rgb(255, 255, 255)");
+	await button("Dark").click();
+	await ui.reload();
+	await button("Light").waitFor();
+	assert.equal(await background(), "rgb(10, 10, 10)");
+	await button("Light").click();
+	await ui.setViewportSize({ width: 360, height: 740 });
+	assert.ok(
+		await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+	);
+	await button("Sign in").click();
+	await ui.getByText("Enter a valid work email.").waitFor();
+	await accessible();
+	await ui.getByLabel("Work email").fill("backup@example.org");
+	await button("Show password").click();
+	await button("Hide password").click();
+	await ui.locator("input[type=password]").fill(password);
+	await button("Sign in").click();
+	await ui.getByText("Signed in", { exact: true }).first().waitFor();
+	await accessible();
+	const second = await context.newPage();
+	await second.goto(base);
+	await second
+		.getByText("Audit log", { exact: true })
+		.first()
+		.waitFor({ timeout: 5000 });
+	await button("Sign out").click();
+	for (const tab of [ui, second]) {
+		await tab
+			.getByRole("heading", { name: "Sign in to Saleslib" })
+			.waitFor({ timeout: 5000 });
+		assert.equal(await tab.getByText("Audit log", { exact: true }).count(), 0);
+	}
+	await context.close();
 });

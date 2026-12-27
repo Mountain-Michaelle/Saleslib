@@ -1,1 +1,21 @@
-{"compilerOptions":{"resolveJsonModule":true,"target":"ES2023","module":"NodeNext","strict":true,"allowImportingTsExtensions":true,"noEmit":true,"skipLibCheck":true,"types":["node"]},"include":["apps","packages","tests","infra"]}
+{
+  "compilerOptions": {
+    "resolveJsonModule": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ],
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "apps",
+    "packages",
+    "tests",
+    "infra"
+  ]
+}

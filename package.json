@@ -5,7 +5,8 @@
     "start": "node apps/api/src/server.ts",
     "test": "bash tests/gate.sh",
     "check": "tsc --noEmit && biome check apps packages tests infra && node packages/db/linter/index.mjs && node --test tests/authz/matrix.ts tests/architecture.mjs tests/security/config.ts",
-    "db:check": "node infra/check-db.ts"
+    "db:check": "node infra/check-db.ts",
+    "build": "npm run build -w @saleslib/web && node tests/performance/budget.mjs"
   },
   "repository": {
     "type": "git",
@@ -17,10 +18,15 @@
   },
   "homepage": "https://github.com/Mountain-Michaelle/Saleslib#readme",
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.12",
     "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },

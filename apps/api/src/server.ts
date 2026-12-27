@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { readConfig } from "@saleslib/config";
 import { identity } from "@saleslib/core/identity";
 import { connect, verify } from "@saleslib/db/gateway";
@@ -20,12 +21,25 @@ app.use(request);
 app.use(
 	secureHeaders({
 		contentSecurityPolicy: {
-			defaultSrc: ["'none'"],
+			defaultSrc: ["'self'"],
+			scriptSrc: ["'self'"],
+			styleSrc: ["'self'"],
+			imgSrc: ["'self'", "data:", "blob:"],
+			connectSrc: ["'self'"],
+			baseUri: ["'self'"],
+			formAction: ["'self'"],
+			objectSrc: ["'none'"],
 			frameAncestors: ["'none'"],
 		},
 	}),
 );
 app.route("/", health(check));
+const root = "apps/web/dist";
+app.get("/assets/*", serveStatic({ root }));
+app.get("/mark.svg", serveStatic({ root }));
+for (const path of ["/", "/sign-in"])
+	app.get(path, serveStatic({ path: `${root}/index.html` }));
+
 const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];
 app.route("/api/v1", identityRoutes(identity(api), origins));
 app.onError((error, c) => {
