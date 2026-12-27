@@ -49,6 +49,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Provision and verify Neon direct and pooled access
         env:
+          STAGING_TRIALS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[existing-staging-trials]') }}
           NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}
           MIGRATOR_PASSWORD: ${{ secrets.MIGRATOR_PASSWORD }}
           SALES_API_PASSWORD: ${{ secrets.SALES_API_PASSWORD }}

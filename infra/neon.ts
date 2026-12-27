@@ -109,6 +109,57 @@ async function migrate(owner: Pool) {
 	});
 }
 
+// One explicit staging backfill. Inventory uses the same read access as pg_dump.
+// All writes run under the restricted migrator with a transaction-local tenant.
+async function stagingTrials(adminUrl: string, owner: Pool) {
+	phase = "staging trial inventory";
+	const inventory = connect(adminUrl);
+	try {
+		const ids: string[] = [];
+		await transaction(inventory, async (query) => {
+			// Fail if RLS would silently return a partial inventory.
+			await query("SET LOCAL row_security=off");
+			for (const row of await query(
+				"SELECT tenant_id FROM crm.tenants WHERE status='active' ORDER BY tenant_id",
+			))
+				ids.push(row.tenant_id);
+		});
+		phase = "staging pilot trials";
+		let added = 0;
+		for (const id of ids)
+			await tx(owner, id, async (c) => {
+				const locked = await c.query(
+					"SELECT tenant_id FROM crm.tenants WHERE tenant_id=$1 AND status='active' FOR UPDATE",
+					[id],
+				);
+				if (!locked.rowCount) return;
+				const result = await c.query(
+					`INSERT INTO crm.subscriptions(tenant_id,plan_id,status)
+ SELECT $1,id,'trialing' FROM crm.plans WHERE code='pilot'
+ AND NOT EXISTS(SELECT FROM crm.subscriptions WHERE tenant_id=$1)
+ RETURNING id`,
+					[id],
+				);
+				if (!result.rowCount) return;
+				await c.query(
+					`INSERT INTO crm.usage_counters(tenant_id,metric_key,period_start,value)
+ SELECT $1::uuid,'seats','epoch'::timestamptz,count(*) FROM crm.memberships WHERE tenant_id=$1 AND status='active'
+ UNION ALL SELECT $1::uuid,'contacts','epoch'::timestamptz,count(*) FROM crm.contacts WHERE tenant_id=$1 AND deleted_at IS NULL
+ ON CONFLICT DO NOTHING`,
+					[id],
+				);
+				added++;
+			});
+		console.log(
+			"Active staging workspaces",
+			ids.length,
+			"new pilot trials",
+			added,
+		);
+	} finally {
+		await inventory.end();
+	}
+}
 async function isolation(owner: Pool, api: Pool, worker: Pool) {
 	const table = `crm.stage0_${crypto.randomUUID().replaceAll("-", "")}`;
 	const fixture = readFileSync("tests/isolation/probe.sql", "utf8").replaceAll(
@@ -242,6 +293,8 @@ async function main() {
 	const owner = connect(runtime("migrator"));
 	try {
 		await migrate(owner);
+		if (process.env.STAGING_TRIALS === "true")
+			await stagingTrials(url.href, owner);
 		for (const pooled of local ? [false] : [false, true]) {
 			phase = pooled ? "pooled isolation" : "direct isolation";
 			const api = connect(runtime("sales_api", pooled)),
