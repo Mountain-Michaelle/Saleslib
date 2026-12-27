@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, useState } from "react";
+import { Link, useLocation } from "react-router";
 import { ApiError, readAudit } from "../../shared/api-client/index.ts";
 import { copy } from "../../shared/messages.ts";
 import { auditKey } from "../../shared/query/query-keys.ts";
@@ -8,6 +9,7 @@ import { useAuth } from "../contexts/auth/index.tsx";
 import { usePermission, useTenant } from "../contexts/tenant/index.tsx";
 import styles from "./identity.module.css";
 
+const Contacts = lazy(() => import("../../features/contacts/index.ts"));
 function History({ user, tenant }: { user: string; tenant: string }) {
 	const result = useInfiniteQuery({
 		queryKey: auditKey(user, tenant),
@@ -56,6 +58,7 @@ function History({ user, tenant }: { user: string; tenant: string }) {
 }
 export default function Workspace({ bar }: { bar: ReactNode }) {
 	const session = useTenant();
+	const contacts = useLocation().pathname === "/contacts";
 	const audit = usePermission("audit");
 	const { logout } = useAuth();
 	const [failed, setFailed] = useState(false);
@@ -75,12 +78,27 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 				</div>
 			</section>
 			{failed && <p role="alert">{copy.network}</p>}
-			{audit && (
-				<History
-					key={session.tenant_id}
+			<Link
+				className="inline-block mb-6 underline underline-offset-4"
+				to={contacts ? "/" : "/contacts"}
+			>
+				{contacts ? copy.back : copy.contacts}
+			</Link>
+			{contacts ? (
+				<Contacts
+					key={session.membership_id}
 					user={session.user_id}
 					tenant={session.tenant_id}
+					role={session.role}
 				/>
+			) : (
+				audit && (
+					<History
+						key={session.tenant_id}
+						user={session.user_id}
+						tenant={session.tenant_id}
+					/>
+				)
 			)}
 		</main>
 	);

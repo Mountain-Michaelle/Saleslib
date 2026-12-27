@@ -13,6 +13,7 @@ for (const file of [
 		if (
 			[
 				"schema_version",
+				"currencies",
 				"sessions",
 				"users",
 				"security_events",

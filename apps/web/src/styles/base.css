@@ -32,12 +32,6 @@ body {
 button {
 	cursor: pointer;
 }
-button,
-input {
-	transition:
-		background var(--fast),
-		border-color var(--fast);
-}
 button:disabled {
 	cursor: wait;
 	opacity: 0.68;

@@ -81,6 +81,10 @@ test("catalog refuses unsafe grants, disabled force and unscoped indexes", async
 			"alter table crm.probes no force row level security",
 			"alter table crm.probes force row level security",
 		],
+		[
+			"grant select(consent_text) on crm.contacts to sales_api",
+			"revoke select(consent_text) on crm.contacts from sales_api",
+		],
 		["create index unsafe on crm.probes(id)", "drop index crm.unsafe"],
 	]) {
 		await owner.query(change);

@@ -42,5 +42,6 @@ function Screen({ login }: { login: boolean }) {
 export const router = createBrowserRouter([
 	{ path: "/sign-in", element: <Screen login /> },
 	{ path: "/", element: <Screen login={false} /> },
+	{ path: "/contacts", element: <Screen login={false} /> },
 	{ path: "*", element: <Navigate to="/" replace /> },
 ]);

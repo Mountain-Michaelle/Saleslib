@@ -13,6 +13,8 @@ CREATE ROLE sales_api;
 CREATE ROLE sales_worker;
 CREATE DATABASE recovered;
 \connect recovered
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS btree_gin WITH SCHEMA public;
 CREATE SCHEMA crm AUTHORIZATION migrator;
 GRANT USAGE ON SCHEMA crm TO sales_api, sales_worker;
 SQL

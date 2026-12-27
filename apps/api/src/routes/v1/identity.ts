@@ -1,5 +1,6 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
+import { listContacts } from "@saleslib/core/crm";
 import type { identity } from "@saleslib/core/identity";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -44,8 +45,10 @@ export function identityRoutes(
 	app.use(async (c, next) => {
 		if (
 			c.req.header("X-Tenant-Id") !== undefined ||
-			[...new URL(c.req.url).searchParams.keys()].some(
-				(k) => k !== "cursor" || !c.req.path.endsWith("/audit-events"),
+			[...new URL(c.req.url).searchParams.keys()].some((k) =>
+				c.req.path.endsWith("/contacts")
+					? !["limit", "cursor"].includes(k)
+					: k !== "cursor" || !c.req.path.endsWith("/audit-events"),
 			)
 		)
 			return deny(c, 400, "invalid_request");
@@ -79,16 +82,34 @@ export function identityRoutes(
 		c.header("X-Tenant-Id", result.who.tenant_id);
 		return c.json(result.who, 201);
 	});
-	async function access(c: C, action: "session" | "audit" | "logout") {
+	async function access(
+		c: C,
+		action: "session" | "audit" | "logout" | "contacts",
+	) {
 		const cursor = new URL(c.req.url).searchParams.get("cursor") ?? undefined;
 		if (
 			cursor !== undefined &&
 			!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(cursor)
 		)
 			return deny(c, 400, "invalid_cursor");
+		const params = new URL(c.req.url).searchParams;
+		const raw = params.get("limit") ?? "50";
+		if (
+			params.getAll("cursor").length > 1 ||
+			params.getAll("limit").length > 1 ||
+			!/^([1-9][0-9]?|1[0-9]{2}|200)$/.test(raw)
+		)
+			return deny(c, 400, "invalid_request");
 		const token = getCookie(c, cookie);
 		const result = token
-			? await service.access(token, action, info(c), cursor)
+			? await service.access(
+					token,
+					action === "contacts"
+						? (db, who) => listContacts(db, who, cursor, Number(raw))
+						: action,
+					info(c),
+					cursor,
+				)
 			: null;
 		if (action === "logout") setCookie(c, cookie, "", { ...flags, maxAge: 0 });
 		if (!result) return deny(c, 401, "session_required");
@@ -99,6 +120,7 @@ export function identityRoutes(
 	}
 	app.get("/sessions/current", (c) => access(c, "session"));
 	app.delete("/sessions/current", (c) => access(c, "logout"));
+	app.get("/contacts", (c) => access(c, "contacts"));
 	app.get("/audit-events", (c) => access(c, "audit"));
 	return app;
 }

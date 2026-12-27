@@ -1,3 +1,4 @@
+import { contactPage } from "@saleslib/contracts/v1/contacts";
 import {
 	auditPage,
 	credentials,
@@ -85,4 +86,17 @@ export async function readAudit(
 		tenant,
 	);
 	return auditPage.parse(data);
+}
+
+export async function readContacts(
+	tenant: string,
+	cursor: string | undefined,
+	signal: AbortSignal,
+) {
+	const { data } = await request(
+		`contacts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+		{ signal },
+		tenant,
+	);
+	return contactPage.parse(data);
 }

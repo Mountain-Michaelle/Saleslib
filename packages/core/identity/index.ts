@@ -119,9 +119,13 @@ export function identity(db: Database) {
 		);
 		return null;
 	}
-	async function access(
+	async function access<T = never>(
 		token: string,
-		action: "session" | "logout" | "audit",
+		action:
+			| "session"
+			| "logout"
+			| "audit"
+			| ((c: TenantQuery, who: ReturnType<typeof session.parse>) => Promise<T>),
 		info: RequestInfo,
 		cursor?: string,
 	) {
@@ -144,6 +148,8 @@ export function identity(db: Database) {
 			if (!s) return null;
 			const who = await membership(c, s.user_id);
 			if (!who || s.active_membership_id !== who.membership_id) return null;
+			if (typeof action === "function")
+				return { who, page: await action(c, who) };
 			if (action === "logout") {
 				const revoked = await c.query(
 					"UPDATE crm.sessions SET revoked_at=now(),revoked_reason='logout' WHERE id=$1 AND revoked_at IS NULL",

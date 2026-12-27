@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
+import { contactPage } from "@saleslib/contracts/v1/contacts";
 import { auditPage, failure, session } from "@saleslib/contracts/v1/identity";
+import { listContacts } from "@saleslib/core/crm";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { build } from "vite";
 
@@ -159,6 +161,7 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	const me = "sessions/current";
 	const input = { email, password };
 	assert.equal((await call(me)).status, 401);
+	assert.equal((await call("contacts")).status, 401);
 	assert.equal((await call("sessions", "POST", input, false)).status, 403);
 	assert.equal(
 		(await call("sessions", "POST", { ...input, tenant_id: b })).status,
@@ -247,20 +250,97 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 			[a, replacement],
 		),
 	);
+	await tx(owner, b, (c) =>
+		c.query(
+			"insert into crm.contacts(id,tenant_id,owner_id,first_name,lifecycle_status) select '00000000-0000-4000-8000-000000000001',tenant_id,id,'Hidden','new' from crm.memberships",
+		),
+	);
+	for (let i = 0; i < 10; i++)
+		await tx(owner, a, (c) =>
+			c.query(
+				"insert into crm.contacts(tenant_id,owner_id,first_name,lifecycle_status) select $1,$2,'Contact '||n,'new' from generate_series($3::int,$4::int) n",
+				[a, member, i * 5000 + 1, i * 5000 + 5000],
+			),
+		);
+	await tx(owner, a, (c) =>
+		c.query(
+			"insert into crm.contacts(id,tenant_id,owner_id,first_name,lifecycle_status) select '00000000-0000-4000-8000-000000000002',tenant_id,id,'Private','new' from crm.memberships where user_id=$1",
+			[replacement],
+		),
+	);
+	const first = contactPage.parse((await call("contacts")).data);
+	assert.equal(first.items.length, 50);
+	assert.equal(first.items[0].first_name, "Private");
+	assert.ok(first.next_cursor);
+	const nextPage = contactPage.parse(
+		(await call(`contacts?cursor=${first.next_cursor}&limit=200`)).data,
+	);
+	assert.equal(nextPage.items.length, 200);
+	assert.ok(nextPage.items.every((r) => r.id > first.items[49].id));
+	for (const params of [
+		"limit=201",
+		"cursor=bad",
+		"limit=0",
+		"limit=1&limit=2",
+		`tenant_id=${b}`,
+	])
+		assert.equal((await call(`contacts?${params}`)).status, 400);
+	for (const size of [1, 200]) {
+		let count = 0;
+		await tx(api, a, (c) =>
+			listContacts(
+				{
+					query: (sql, args) => {
+						count++;
+						return c.query(sql, args);
+					},
+				},
+				session.parse(ok.data),
+				undefined,
+				size,
+			),
+		);
+		assert.equal(count, 2);
+	}
+	await tx(owner, a, (c) =>
+		c.query("update crm.memberships set role='manager' where id=$1", [member]),
+	);
+	assert.equal(
+		contactPage.parse((await call("contacts")).data).items.length,
+		50,
+	);
+	assert.ok(
+		contactPage
+			.parse((await call("contacts")).data)
+			.items.every((r) => r.first_name?.startsWith("Contact ")),
+	);
+	await change("delete from crm.team_members");
+	assert.equal(
+		contactPage.parse((await call("contacts")).data).items.length,
+		0,
+	);
 	await tx(owner, a, (c) =>
 		c.query("update crm.memberships set role='rep' where id=$1", [member]),
 	);
 	assert.equal((await call("audit-events")).status, 403);
 	assert.equal((await call(me)).data.role, "rep");
+	assert.ok(
+		contactPage
+			.parse((await call("contacts")).data)
+			.items.every((row) => row.first_name?.startsWith("Contact ")),
+	);
 	await change("update crm.tenants set status='suspended'");
 	assert.equal((await call(me)).status, 401);
+	assert.equal((await call("contacts")).status, 401);
 	await change("update crm.tenants set status='active'");
 	await change(
 		"update crm.memberships set status='suspended' where role='rep'",
 	);
 	assert.equal((await call(me)).status, 401);
+	assert.equal((await call("contacts")).status, 401);
 	await change("update crm.memberships set status='active'");
 	assert.equal((await call(me)).status, 401);
+	assert.equal((await call("contacts")).status, 401);
 	assert.equal((await call("sessions", "POST", input)).status, 201);
 	const [fresh] = await page.context().cookies();
 	assert.equal((await call(me, "DELETE", undefined, false)).status, 403);
@@ -268,6 +348,7 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	assert.equal((await page.context().cookies()).length, 0);
 	await page.context().addCookies([fresh]);
 	assert.equal((await call(me)).status, 401);
+	assert.equal((await call("contacts")).status, 401);
 	const events = await tx(owner, a, (c) =>
 		c.query("select action,changes from crm.audit_events order by occurred_at"),
 	);
@@ -316,6 +397,13 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await button("Light").waitFor();
 	assert.equal(await background(), "rgb(10, 10, 10)");
 	await button("Light").click();
+	assert.deepEqual(
+		await button("Sign in").evaluate((el) => {
+			const css = getComputedStyle(el);
+			return [css.backgroundColor, css.color];
+		}),
+		["rgb(18, 18, 18)", "rgb(255, 255, 255)"],
+	);
 	await ui.setViewportSize({ width: 360, height: 740 });
 	assert.ok(
 		await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -330,6 +418,29 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await button("Sign in").click();
 	await ui.getByText("Signed in", { exact: true }).first().waitFor();
 	await accessible();
+	let calls = 0;
+	ui.on("request", (request) => {
+		if (request.url().includes("/api/v1/contacts")) calls++;
+	});
+	await ui.getByRole("link", { name: "Contacts" }).click();
+	const list = ui.getByRole("region", { name: "Contacts" });
+	await list.getByRole("listitem").first().waitFor();
+	assert.ok((await list.getByRole("listitem").count()) < 25);
+	assert.equal(calls, 1);
+	await accessible();
+	await list.focus();
+	await ui.keyboard.press("End");
+	await ui.waitForFunction(
+		() => document.querySelector('li[aria-posinset="50"]') !== null,
+		null,
+		{ timeout: 5000 },
+	);
+	await button("Next").click();
+	await button("Previous").waitFor();
+	await list.getByRole("listitem").first().waitFor();
+	assert.equal(calls, 2);
+	await button("Previous").click();
+	await ui.getByRole("link", { name: "Workspace" }).click();
 	const second = await context.newPage();
 	await second.goto(base);
 	await second

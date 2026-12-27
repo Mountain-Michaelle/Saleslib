@@ -1,0 +1,31 @@
+.window {
+	height: min(52dvh, 540px);
+	overflow: auto;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+}
+.row {
+	position: absolute;
+	inset: 0 0 auto;
+	height: 72px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 16px;
+	gap: 12px;
+	border-bottom: 1px solid var(--line);
+}
+.row span {
+	font-size: 13px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	padding: 3px 9px;
+	border-radius: 99px;
+}
+.email {
+	font-size: 14px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--muted);
+}

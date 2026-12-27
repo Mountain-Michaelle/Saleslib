@@ -78,27 +78,25 @@ async function bootstrap(admin: Pool, passwords: Record<Role, string>) {
 async function migrate(owner: Pool) {
 	await transaction(owner, async (query) => {
 		await query("SELECT pg_advisory_xact_lock(hashtext('saleslib:stage0'))");
-		const [version] = await query(
+		const [schema] = await query(
 			"SELECT to_regclass('crm.schema_version') AS name",
 		);
-		if (!version.name)
+		if (!schema.name)
 			await query(
 				readFileSync("packages/db/migrations/0001_schema_version.sql", "utf8"),
 			);
 		const current = await query("SELECT version::text FROM crm.schema_version");
-		if (current[0]?.version === "1")
-			await query(
-				readFileSync("packages/db/migrations/0002_identity.sql", "utf8"),
-			);
-		if (
-			(await query("SELECT version::text FROM crm.schema_version"))[0]
-				?.version === "2"
-		)
-			await query(
-				readFileSync("packages/db/migrations/0003_teams.sql", "utf8"),
-			);
+		assert.equal(current.length, 1);
+		const steps = ["0002_identity", "0003_teams", "0004_records"];
+		const version = Number(current[0].version);
+		assert.ok(
+			Number.isInteger(version) && version >= 1 && version <= steps.length + 1,
+		);
+		for (const file of steps.slice(version - 1)) {
+			await query(readFileSync(`packages/db/migrations/${file}.sql`, "utf8"));
+		}
 		const rows = await query("SELECT version::text FROM crm.schema_version");
-		assert.deepEqual(rows, [{ version: "3" }]);
+		assert.deepEqual(rows, [{ version: "4" }]);
 	});
 }
 
@@ -221,10 +219,17 @@ async function main() {
 	const admin = connect(url.href, 30000);
 	try {
 		await bootstrap(admin, passwords);
+		phase = "search extensions";
+		await admin.query(
+			"CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;",
+		);
+		await admin.query(
+			"CREATE EXTENSION IF NOT EXISTS btree_gin WITH SCHEMA public;",
+		);
 	} finally {
 		await admin.end();
 	}
-	phase = "schema v1 migration";
+	phase = "schema migration";
 	const owner = connect(runtime("migrator"));
 	try {
 		await migrate(owner);

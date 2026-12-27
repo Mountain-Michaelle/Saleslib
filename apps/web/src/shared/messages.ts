@@ -1,4 +1,18 @@
 export const copy = {
+	contacts: "Contacts",
+	back: "Workspace",
+	previous: "Previous",
+	next: "Next",
+	noContacts: "No contacts to show.",
+	contactError: "Couldn’t load contacts.",
+	unnamed: "Unnamed contact",
+	stages: {
+		new: "New",
+		contacted: "Contacted",
+		qualified: "Qualified",
+		converted: "Converted",
+		lost: "Lost",
+	},
 	brand: "Saleslib",
 	title: "Sign in to Saleslib",
 	subtitle: "Enter your work email and password to continue.",

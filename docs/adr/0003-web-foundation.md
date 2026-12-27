@@ -7,5 +7,5 @@ Run npm run build before npm start from the repository root. The Node server ser
 ## Open for research
 
 - Identify a narrowly scoped membership discovery mechanism for tenant switching under forced RLS. Test the switch with requests in flight and multiple tabs before enabling it.
-- Map invitation issuance and acceptance to the seat ledger, locking and expiry rules. Determine the verification and reset mail delivery path and retry handling. The schema reserves open addresses until acceptance or revocation. Revoke expired invitations before reissuing. Keep runtime access to these three new tables closed until services enforce policy and audit.
+- Map invitation issuance and acceptance to the seat ledger, locking and expiry rules. Determine the verification and reset mail delivery path and retry handling. The schema reserves open addresses until acceptance or revocation. Revoke expired invitations before reissuing. Keep invitation access and team writes closed. The contacts service reads only team and membership keys and team deletion state.
 - Before broad CRM UI rollout, measure the contacts reference screen with 50,000 records and verify the remaining frontend §16 checks. The identity screen alone cannot demonstrate this.

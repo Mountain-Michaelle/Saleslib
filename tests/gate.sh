@@ -25,6 +25,7 @@ export TEST_TENANTS="$(node -p '[crypto.randomUUID(),crypto.randomUUID()].join("
 npm run db:check
 node --test tests/isolation/e2e.ts
 node --test tests/authz/sessions.ts
+node --test tests/isolation/records.ts
 node --test tests/isolation/matrix.ts
 bash tests/isolation/pooler.sh "$db"
 bash tests/security/tls.sh "$db"
