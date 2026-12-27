@@ -1,0 +1,13 @@
+{
+	"name": "@saleslib/db",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"zod": "^4.6.7",
+		"pg": "^8.23.1"
+	},
+	"exports": {
+		"./gateway": "./gateway/index.ts"
+	}
+}

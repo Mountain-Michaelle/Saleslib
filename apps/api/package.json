@@ -1,0 +1,13 @@
+{
+	"name": "@saleslib/api",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"hono": "^5.0.6",
+		"@hono/node-server": "^2.2.0",
+		"@saleslib/config": "1.0.0",
+		"@saleslib/observability": "1.0.0",
+		"@saleslib/db": "1.0.0"
+	}
+}

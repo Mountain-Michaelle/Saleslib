@@ -4,7 +4,11 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { after, test } from "node:test";
 import { chromium } from "@playwright/test";
-import { connect, withTenantTransaction as tx, verify } from "../src/db.ts";
+import {
+	connect,
+	withTenantTransaction as tx,
+	verify,
+} from "@saleslib/db/gateway";
 
 const api = connect(process.env.API_URL),
 	worker = connect(process.env.WORKER_URL),
@@ -59,7 +63,7 @@ test("forged writes roll back and worker cannot delete", async () => {
 test("live Chromium checks readiness, failure and recovery", {
 	timeout: 30000,
 }, async (t) => {
-	const child = spawn(process.execPath, ["src/server.ts"], {
+	const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
 		stdio: ["ignore", "pipe", "inherit"],
 	});
 	t.after(() => {

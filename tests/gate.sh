@@ -15,11 +15,11 @@ host=$(docker port "$db" 5432/tcp)
 export API_URL="postgres://sales_api:$api@$host/postgres"
 export WORKER_URL="postgres://sales_worker:$worker@$host/postgres"
 export MIGRATOR_URL="postgres://migrator:$migrator@$host/postgres"
-docker exec -i "$db" psql -U postgres -v ON_ERROR_STOP=1 -v api="$api" -v worker="$worker" -v migrator="$migrator" < db/bootstrap.sql
-for file in db/[0-9]*.sql test/probe.sql; do
+docker exec -i "$db" psql -U postgres -v ON_ERROR_STOP=1 -v api="$api" -v worker="$worker" -v migrator="$migrator" < infra/bootstrap.sql
+for file in packages/db/migrations/[0-9]*.sql tests/isolation/probe.sql; do
  docker exec -i "$db" psql -U migrator -d postgres -v ON_ERROR_STOP=1 -1 -f - < "$file"
 done
-node --test test/e2e.ts
+node --test tests/isolation/e2e.ts
 docker exec -u postgres "$db" sh -ec '
  pg_dump -Fc postgres > /tmp/backup.dump
  createdb restored
@@ -30,4 +30,4 @@ docker exec -u postgres "$db" sh -ec '
  psql -c "select pg_switch_wal()"
 '
 export API_URL="${API_URL%/*}/restored" WORKER_URL="${WORKER_URL%/*}/restored"
-node --input-type=module -e 'import {connect,verify} from "./src/db.ts"; for(const [url,role] of [[process.env.API_URL,"sales_api"],[process.env.WORKER_URL,"sales_worker"]]){const pool=connect(url);await verify(pool,role);await pool.end()}'
+node --input-type=module -e 'import {connect,verify} from "@saleslib/db/gateway"; for(const [url,role] of [[process.env.API_URL,"sales_api"],[process.env.WORKER_URL,"sales_worker"]]){const pool=connect(url);await verify(pool,role);await pool.end()}'

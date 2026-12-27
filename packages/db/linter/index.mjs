@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 for (const file of [
-	...readdirSync("db")
+	...readdirSync("packages/db/migrations")
 		.filter((x) => /^\d.*sql$/.test(x))
-		.map((x) => `db/${x}`),
-	"test/probe.sql",
+		.map((x) => `packages/db/migrations/${x}`),
+	"tests/isolation/probe.sql",
 ]) {
 	const sql = readFileSync(file, "utf8").toLowerCase().replace(/\s+/g, " ");
 	for (const [, table, body] of sql.matchAll(
