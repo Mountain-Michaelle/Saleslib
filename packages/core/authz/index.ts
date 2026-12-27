@@ -146,3 +146,63 @@ export function matchesRecord(
 	}
 }
 export { changeUsage } from "./usage.ts";
+
+// The caller aliases the record as c. Only fixed entity names enter the SQL.
+export function recordPredicate(
+	p: Principal,
+	tenant: string,
+	entity: Entity,
+	values: unknown[],
+) {
+	if (!active(p, tenant)) return "FALSE";
+	const filter = visibility(p, tenant, "read", entity);
+	if (filter.scope === "all") return "TRUE";
+	const param = (v: unknown) => `$${values.push(v)}`;
+	function ownerScope(owner: string) {
+		switch (filter.scope) {
+			case "own":
+				return `${owner}=${param(filter.membershipId)}`;
+			case "team":
+				return `EXISTS (SELECT FROM crm.team_members m WHERE m.tenant_id=c.tenant_id AND m.membership_id=${owner} AND m.team_id=ANY(${param(filter.teamIds)}::uuid[]))`;
+			default:
+				return "FALSE";
+		}
+	}
+	if (entity === "task")
+		return `(c.created_by=${param(p.membershipId)} OR ${ownerScope("c.assignee_id")})`;
+	if (filter.scope === "none") return "FALSE";
+	if (entity === "activity")
+		return ["account", "contact", "deal"]
+			.map(
+				(link) =>
+					`(c.${link}_id IS NULL OR EXISTS (SELECT FROM crm.${link}s parent WHERE parent.tenant_id=c.tenant_id AND parent.id=c.${link}_id AND parent.deleted_at IS NULL AND ${ownerScope("parent.owner_id")}))`,
+			)
+			.join(" AND ");
+	return ownerScope("c.owner_id");
+}
+
+export function allowsTask(
+	p: Principal,
+	task: {
+		tenantId: string;
+		createdBy: string | null;
+		assigneeId: string;
+		assigneeTeams: readonly string[];
+	},
+	action: "read" | "cancel" | "reassign",
+) {
+	if (
+		!active(p, task.tenantId) ||
+		!["read", "cancel", "reassign"].includes(action)
+	)
+		return false;
+	if (task.createdBy === p.membershipId) return true;
+	return matchesRecord(
+		visibility(p, task.tenantId, action === "cancel" ? "edit" : action, "task"),
+		{
+			tenantId: task.tenantId,
+			ownerId: task.assigneeId,
+			ownerTeamIds: task.assigneeTeams,
+		},
+	);
+}

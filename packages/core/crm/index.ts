@@ -1,11 +1,23 @@
 import { accountPage } from "@saleslib/contracts/v1/accounts";
+import { activitiesPage } from "@saleslib/contracts/v1/activities";
 import { contactPage } from "@saleslib/contracts/v1/contacts";
 import { dealPage } from "@saleslib/contracts/v1/deals";
 import type { session } from "@saleslib/contracts/v1/identity";
+import { tasksPage } from "@saleslib/contracts/v1/tasks";
 import type { TenantQuery } from "@saleslib/db/gateway";
-import { visibility } from "../authz/index.ts";
+import { recordPredicate } from "../authz/index.ts";
 
 const records = {
+	tasks: {
+		entity: "task",
+		schema: tasksPage,
+		columns: `c.id,c.title,c.priority,c.status,c.assignee_id,to_char(c.due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS due_at`,
+	},
+	activities: {
+		entity: "activity",
+		schema: activitiesPage,
+		columns: `c.id,c.subject,c.type,c.status,to_char(c.timeline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS timeline_at`,
+	},
 	contacts: {
 		entity: "contact",
 		schema: contactPage,
@@ -42,7 +54,8 @@ export async function listRecords(
  WHERE m.membership_id=$1 AND t.deleted_at IS NULL`,
 		[who.membership_id],
 	);
-	const filter = visibility(
+	const values: unknown[] = [who.tenant_id, limit + 1];
+	const predicate = recordPredicate(
 		{
 			tenantId: who.tenant_id,
 			tenantStatus: "active",
@@ -52,18 +65,11 @@ export async function listRecords(
 			teamIds: teams.map((t) => t.team_id),
 		},
 		who.tenant_id,
-		"read",
 		spec.entity,
+		values,
 	);
-	if (filter.scope === "none") return { items: [], next_cursor: null };
-	const values: unknown[] = [who.tenant_id, limit + 1];
-	const where = ["c.tenant_id=$1", "c.deleted_at IS NULL"];
-	if (filter.scope === "own")
-		where.push(`c.owner_id=$${values.push(filter.membershipId)}`);
-	if (filter.scope === "team")
-		where.push(
-			`EXISTS (SELECT FROM crm.team_members m WHERE m.tenant_id=c.tenant_id AND m.membership_id=c.owner_id AND m.team_id=ANY($${values.push(filter.teamIds)}::uuid[]))`,
-		);
+	if (predicate === "FALSE") return { items: [], next_cursor: null };
+	const where = ["c.tenant_id=$1", "c.deleted_at IS NULL", predicate];
 	if (collection === "contacts" && status)
 		where.push(`c.lifecycle_status=$${values.push(status)}`);
 	if (id) where.push(`c.id=$${values.push(id)}`);
@@ -78,3 +84,4 @@ WHERE ${where.join(" AND ")} ORDER BY c.id LIMIT $2`,
 		next_cursor: rows.length > limit ? rows[limit - 1].id : null,
 	});
 }
+export { requireTaskDestination, taskMoveOffer } from "./assignment.ts";

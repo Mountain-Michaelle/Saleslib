@@ -93,6 +93,7 @@ async function migrate(owner: Pool) {
 			"0004_records",
 			"0005_record_reads",
 			"0006_configuration",
+			"0007_work_reads",
 		];
 		const version = Number(current[0].version);
 		assert.ok(
@@ -102,7 +103,8 @@ async function migrate(owner: Pool) {
 			await query(readFileSync(`packages/db/migrations/${file}.sql`, "utf8"));
 		}
 		const rows = await query("SELECT version::text FROM crm.schema_version");
-		assert.deepEqual(rows, [{ version: "6" }]);
+		assert.deepEqual(rows, [{ version: "7" }]);
+		await query(readFileSync("packages/db/seeds/pilot.sql", "utf8"));
 	});
 }
 

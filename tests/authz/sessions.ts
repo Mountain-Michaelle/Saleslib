@@ -9,7 +9,11 @@ import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
 import { contactPage } from "@saleslib/contracts/v1/contacts";
 import { auditPage, failure, session } from "@saleslib/contracts/v1/identity";
-import { listRecords } from "@saleslib/core/crm";
+import {
+	listRecords,
+	requireTaskDestination,
+	taskMoveOffer,
+} from "@saleslib/core/crm";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { build } from "vite";
 
@@ -323,10 +327,18 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 					"insert into crm.deals(tenant_id,id,owner_id,deleted_at,title,pipeline_id,stage_id,stage_changed_at,amount_minor,currency,expected_close_date) values($1,$2,$3,$4,'Sale',$5,$6,now(),9007199254740993,'NGN','2028-04-03')",
 					[...args, pipe, stage],
 				);
+				await c.query(
+					"insert into crm.tasks(tenant_id,id,assignee_id,deleted_at,title,status,priority,source,assigned_at,account_id) values($1,$2,$3,$4,'Check','open','normal','user',now(),$2)",
+					args,
+				);
+				await c.query(
+					"insert into crm.activities(tenant_id,id,account_id,deal_id,deleted_at,type,direction,status,completed_at,source) values($1,$2,$2,$3,$4,'note','none','completed',now(),'user')",
+					[tenant, id, id === privateId ? owned : id, args[3]],
+				);
 			}
 		});
 	}
-	const collections = ["accounts", "deals"] as const;
+	const collections = ["accounts", "deals", "activities", "tasks"] as const;
 	async function checkScope(scope: "all" | "own" | "none") {
 		for (const name of collections) {
 			const res = await call(name);
@@ -381,7 +393,13 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 		(await call(`contacts/${first.items[0].id}`)).data,
 		first.items[0],
 	);
-	for (const collection of ["contacts", "accounts", "deals"] as const)
+	for (const collection of [
+		"contacts",
+		"accounts",
+		"deals",
+		"activities",
+		"tasks",
+	] as const)
 		for (const size of [1, 200]) {
 			let count = 0;
 			await tx(api, a, (c) =>
@@ -422,6 +440,18 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await checkScope("own");
 	await change("delete from crm.team_members");
 	await checkScope("none");
+	await tx(owner, a, (c) =>
+		c.query("update crm.tasks set created_by=$1 where id=$2", [
+			member,
+			privateId,
+		]),
+	);
+	assert.equal((await call(`tasks/${privateId}`)).status, 200);
+	assert.deepEqual(
+		(await call("tasks")).data.items.map((r: { id: string }) => r.id),
+		[privateId],
+	);
+	await change("update crm.tasks set created_by=null");
 	assert.equal(
 		contactPage.parse((await call("contacts")).data).items.length,
 		0,
@@ -437,6 +467,44 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 			.items.every((row) => row.first_name?.startsWith("Contact ")),
 	);
 	await checkScope("own");
+	await tx(api, a, (c) =>
+		requireTaskDestination(c, a, member, { account_id: owned, deal_id: owned }),
+	);
+	for (const id of [privateId, deleted, foreign])
+		await assert.rejects(
+			tx(api, a, (c) =>
+				requireTaskDestination(c, a, member, {
+					account_id: owned,
+					deal_id: id,
+				}),
+			),
+			/Assignment denied/,
+		);
+	const {
+		rows: [newOwner],
+	} = await tx(owner, a, (c) =>
+		c.query("select id from crm.memberships where user_id=$1", [replacement]),
+	);
+	const offer = () =>
+		tx(api, a, (c) =>
+			taskMoveOffer(c, a, newOwner.id, "account", owned, newOwner.id),
+		);
+	assert.equal(await offer(), null);
+	await tx(owner, a, (c) =>
+		c.query("update crm.accounts set owner_id=$1 where id=$2", [
+			newOwner.id,
+			owned,
+		]),
+	);
+	assert.deepEqual(await offer(), { assignee_id: newOwner.id, open_tasks: 1 });
+	assert.equal((await call(`tasks/${owned}`)).data.assignee_id, member);
+	await tx(owner, a, (c) =>
+		c.query(
+			"update crm.tasks set status='done',completed_at=now(),completed_by=$1 where id=$2",
+			[member, owned],
+		),
+	);
+	assert.equal(await offer(), null);
 	await change("update crm.tenants set status='suspended'");
 	for (const name of [...collections, "contacts"])
 		for (const path of [name, `${name}/${owned}`])

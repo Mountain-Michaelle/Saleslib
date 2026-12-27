@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	allowsTask,
 	allowsTenant,
 	matchesRecord,
 	type Principal,
@@ -122,4 +123,27 @@ test("owner changes require a dedicated flow and sensitive actions require reaut
 	}
 	assert.ok(!allowsTenant(actor, "a", "transfer"));
 	assert.equal(visibility(actor, "a", "export", "contact").scope, "none");
+});
+test("task creators keep read, cancel and reassignment within the active tenant", () => {
+	const task = {
+		tenantId: "a",
+		createdBy: actor.membershipId,
+		assigneeId: "other",
+		assigneeTeams: ["blue"],
+	};
+	for (const role of ["manager", "rep", "read_only"] as const) {
+		const principal = { ...actor, role };
+		for (const action of ["read", "cancel", "reassign"] as const) {
+			assert.ok(allowsTask(principal, task, action));
+			assert.ok(
+				!allowsTask(
+					{ ...principal, membershipStatus: "removed" },
+					task,
+					action,
+				),
+			);
+			assert.ok(!allowsTask(principal, { ...task, tenantId: "b" }, action));
+			assert.ok(!allowsTask(principal, { ...task, createdBy: null }, action));
+		}
+	}
 });

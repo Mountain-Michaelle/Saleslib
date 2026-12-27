@@ -47,7 +47,7 @@ export function identityRoutes(
 		if (
 			c.req.header("X-Tenant-Id") !== undefined ||
 			[...new URL(c.req.url).searchParams.keys()].some((k) =>
-				/\/(contacts|accounts|deals)$/.test(c.req.path)
+				/\/(contacts|accounts|deals|tasks|activities)$/.test(c.req.path)
 					? !["limit", "cursor"].includes(k) &&
 						!(k === "lifecycle_status" && c.req.path.endsWith("/contacts"))
 					: k !== "cursor" || !c.req.path.endsWith("/audit-events"),
@@ -119,7 +119,7 @@ export function identityRoutes(
 		const result = token
 			? await service.access(
 					token,
-					action === "contacts" || action === "accounts" || action === "deals"
+					action !== "audit" && action !== "session" && action !== "logout"
 						? (db, who) =>
 								listRecords(db, who, cursor, Number(raw), action, id, status)
 						: action,
@@ -140,7 +140,13 @@ export function identityRoutes(
 	}
 	app.get("/sessions/current", (c) => access(c, "session"));
 	app.delete("/sessions/current", (c) => access(c, "logout"));
-	for (const name of ["contacts", "accounts", "deals"] as const) {
+	for (const name of [
+		"contacts",
+		"accounts",
+		"deals",
+		"tasks",
+		"activities",
+	] as const) {
 		app.get(`/${name}`, (c) => access(c, name));
 		app.get(`/${name}/:id`, (c) => access(c, name, c.req.param("id")));
 	}

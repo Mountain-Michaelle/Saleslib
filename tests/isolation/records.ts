@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { changeUsage } from "@saleslib/core/authz";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
@@ -209,6 +210,88 @@ test("CRM constraints reject mismatched records and preserve precision and histo
 				])
 			).rows[0].value,
 			"0",
+		);
+	}
+	const pilot = readFileSync("packages/db/seeds/pilot.sql", "utf8");
+	await owner.query(pilot);
+	const offers = await run(
+		"select currency,billing_interval,price_minor,is_active from crm.plans where code in ('pilot','pilot_annual') order by billing_interval",
+	);
+	assert.deepEqual(offers.rows, [
+		{
+			currency: "USD",
+			billing_interval: "month",
+			price_minor: "1000",
+			is_active: false,
+		},
+		{
+			currency: "USD",
+			billing_interval: "year",
+			price_minor: "9600",
+			is_active: false,
+		},
+	]);
+	await run("update crm.plans set price_minor=9876 where code='pilot_annual'");
+	await owner.query(pilot);
+	assert.equal(
+		(await run("select price_minor from crm.plans where code='pilot_annual'"))
+			.rows[0].price_minor,
+		"9876",
+	);
+	await owner.query(readFileSync("packages/db/seeds/test.sql", "utf8"));
+	for (const code of ["pilot", "pilot_annual", "test"]) {
+		const entries = await run(
+			"select e.key,e.int_value from crm.plan_entitlements e join crm.plans p on p.id=e.plan_id where p.code=$1",
+			[code],
+		);
+		assert.equal(entries.rowCount, 6);
+		assert.deepEqual(
+			Object.fromEntries(entries.rows.map((r) => [r.key, Number(r.int_value)])),
+			code === "test"
+				? {
+						seats: 2,
+						contacts_max: 5,
+						storage_bytes: 1000000,
+						imports_per_month: 2,
+						exports_per_month: 2,
+						lead_forms_max: 1,
+					}
+				: {
+						seats: 10,
+						contacts_max: 25000,
+						storage_bytes: 1000000000,
+						imports_per_month: 10,
+						exports_per_month: 20,
+						lead_forms_max: 5,
+					},
+		);
+	}
+	await run(
+		"update crm.subscriptions set plan_id=(select id from crm.plans where code='test')",
+	);
+	for (const metric of ["seats", "contacts"] as const) {
+		const {
+			rows: [row],
+		} = await run(
+			"select int_value from crm.plan_entitlements e join crm.plans p on p.id=e.plan_id where p.code='test' and e.key=$1",
+			[metric === "contacts" ? "contacts_max" : metric],
+		);
+		const limit = Number(row.int_value);
+		const attempts = await Promise.allSettled(
+			Array.from({ length: limit + 2 }, () =>
+				tx(owner, a, (c) => changeUsage(c, a, metric, 1)),
+			),
+		);
+		assert.equal(
+			attempts.filter((a) => a.status === "fulfilled").length,
+			limit,
+		);
+		assert.equal(
+			attempts.filter(
+				(a) =>
+					a.status === "rejected" && a.reason.message === "Usage change denied",
+			).length,
+			2,
 		);
 	}
 	for (const name of [
