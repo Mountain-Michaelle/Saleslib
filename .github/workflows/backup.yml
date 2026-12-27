@@ -1,6 +1,11 @@
 name: Encrypted staging backup
 on:
   workflow_dispatch:
+    inputs:
+      restore_drill:
+        description: Restore a separate archive using an additional ephemeral runner identity
+        type: boolean
+        default: false
   schedule:
     - cron: '17 2 * * *'
 permissions:
@@ -23,6 +28,7 @@ jobs:
       - run: docker pull postgres:18-alpine
       - run: bash infra/nightly.sh
         env:
+          RESTORE_DRILL: ${{ github.event_name == 'workflow_dispatch' && inputs.restore_drill }}
           NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
