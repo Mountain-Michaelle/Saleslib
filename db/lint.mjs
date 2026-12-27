@@ -1,0 +1,31 @@
+import { readdirSync, readFileSync } from "node:fs";
+
+for (const file of [
+	...readdirSync("db")
+		.filter((x) => /^\d.*sql$/.test(x))
+		.map((x) => `db/${x}`),
+	"test/probe.sql",
+]) {
+	const sql = readFileSync(file, "utf8").toLowerCase().replace(/\s+/g, " ");
+	for (const [, table, body] of sql.matchAll(
+		/create table ([\w.]+) ?\((.*?)\);/g,
+	)) {
+		if (table === "crm.schema_version") continue;
+		for (const rule of [
+			"tenant_id uuid not null",
+			"primary key (tenant_id,id)",
+		])
+			if (!body.includes(rule)) throw Error(`${table} missing ${rule}`);
+		for (const rule of [
+			"enable row level security",
+			"force row level security",
+		])
+			if (!sql.includes(`alter table ${table} ${rule}`))
+				throw Error(`${table} missing ${rule}`);
+		if (
+			!sql.includes(`create policy tenant_isolation on ${table} using (`) ||
+			!sql.includes("with check (")
+		)
+			throw Error(`${table} missing policy`);
+	}
+}
