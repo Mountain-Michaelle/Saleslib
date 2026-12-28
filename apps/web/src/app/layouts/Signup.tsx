@@ -25,8 +25,8 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 					</h1>
 					{sent ? (
 						<p className={styles.sub}>
-							If your email is new to Saleslib, you’ll receive a verification
-							link valid for 30 minutes.
+							If your email has an active pilot invitation, you’ll receive a
+							verification link valid for 30 minutes.
 						</p>
 					) : (
 						<form

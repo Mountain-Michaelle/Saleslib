@@ -1,6 +1,11 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { hash } from "@node-rs/argon2";
-import { activation, signup } from "@saleslib/contracts/v1/identity";
+import {
+	activation,
+	resetPassword,
+	resetRequest,
+	signup,
+} from "@saleslib/contracts/v1/identity";
 import {
 	type Database,
 	withTenantTransaction as tx,
@@ -10,14 +15,15 @@ import type { Send } from "../daily/alerts.ts";
 import { enqueue, type Job } from "../daily/queue.ts";
 import { addressKey } from "../daily/suppression.ts";
 import { consume } from "./index.ts";
+import { securityNotice } from "./mfa.ts";
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
-function verification(id: string) {
+function verification(id: string, reset = false) {
 	const key = process.env.SESSION_KEY;
 	if (!key || !/^[0-9a-f]{64}$/i.test(key))
 		throw Error("SESSION_KEY missing for verification");
 	return createHmac("sha256", key)
-		.update(`verify-email/${id}`)
+		.update((reset ? "reset-password/" : "verify-email/") + id)
 		.digest("base64url");
 }
 export async function register(db: Database, body: unknown, ip: string) {
@@ -25,6 +31,8 @@ export async function register(db: Database, body: unknown, ip: string) {
 	if (!result.success) return 400;
 	const { name, email } = result.data;
 	if (!process.env.SESSION_KEY) return 503;
+	if (!(await db.query("SELECT crm.can_register($1) ok", [email])).rows[0].ok)
+		return 202;
 	if (
 		!(await consume(db, `signup:${ip}`, 20)) ||
 		!(await consume(db, `signup-mail:${email}`, 5))
@@ -73,11 +81,17 @@ export async function deliverVerification(
 	id: string,
 	send?: Send,
 ) {
+	const reset = j.type === "auth.reset";
 	const {
 		rows: [row],
 	} = await db.query(
-		"SELECT u.email FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE a.id=$1 AND u.default_tenant_id=$2 AND a.token_hash=$3 AND a.used_at IS NULL AND a.expires_at>now() AND u.email_verified_at IS NULL",
-		[id, j.tenant_id, digest(verification(id))],
+		"SELECT u.email FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE a.id=$1 AND u.default_tenant_id=$2 AND a.token_hash=$3 AND a.used_at IS NULL AND a.expires_at>now() AND a.purpose=$4 AND (u.email_verified_at IS NULL)=($4='verify_email')",
+		[
+			id,
+			j.tenant_id,
+			digest(verification(id, reset)),
+			reset ? "reset_password" : "verify_email",
+		],
 	);
 	if (!row) return;
 	const origin = process.env.ALLOWED_ORIGINS?.split(",")[0];
@@ -104,9 +118,9 @@ export async function deliverVerification(
 		return;
 	await send(
 		row.email,
-		"auth.verify",
+		j.type,
 		j.id,
-		`${origin}/verify-email#${verification(id)}`,
+		`${origin}/${reset ? "reset-password" : "verify-email"}#${verification(id, reset)}`,
 	);
 }
 export async function activate(db: Database, body: unknown, ip: string) {
@@ -114,12 +128,7 @@ export async function activate(db: Database, body: unknown, ip: string) {
 	if (!parsed.success) return 400;
 	const { password, token, timezone, locale, currency } = parsed.data;
 	if (!(await consume(db, `activate:${ip}`, 20))) return 429;
-	if (
-		/^(?:password|letmein|qwerty|123456|admin|welcome|iloveyou|saleslib)|^(.)\1+$/i.test(
-			password,
-		)
-	)
-		return 422;
+	if (weak(password)) return 422;
 	try {
 		new Intl.DateTimeFormat(locale, { timeZone: timezone });
 	} catch {
@@ -179,4 +188,83 @@ export async function activate(db: Database, body: unknown, ip: string) {
 		);
 		return 201;
 	});
+}
+export async function forgot(db: Database, body: unknown, ip: string) {
+	const result = resetRequest.safeParse(body);
+	if (!result.success) return 400;
+	const { email } = result.data;
+	if (!(await consume(db, `forgot:${ip}`, 20))) return 429;
+	if (!(await consume(db, `forgot-mail:${email}`, 5))) return 202;
+	const {
+		rows: [user],
+	} = await db.query(
+		"SELECT id,default_tenant_id FROM crm.users WHERE lower(email)=$1 AND email_verified_at IS NOT NULL AND status='active'",
+		[email],
+	);
+	if (!user) return 202;
+	await tx(db, user.default_tenant_id, async (c) => {
+		const id = randomUUID();
+		await c.query(
+			"INSERT INTO crm.auth_tokens(id,user_id,purpose,token_hash,expires_at) VALUES($1,$2,'reset_password',$3,now()+interval '30 minutes')",
+			[id, user.id, digest(verification(id, true))],
+		);
+		await enqueue(c, user.default_tenant_id, "auth.reset", id, { id });
+	});
+	return 202;
+}
+export async function reset(db: Database, body: unknown, ip: string) {
+	const parsed = resetPassword.safeParse(body);
+	if (!parsed.success) return 400;
+	if (!(await consume(db, `reset:${ip}`, 20))) return 429;
+	const { token, password } = parsed.data;
+	if (weak(password)) return 422;
+	const {
+		rows: [u],
+	} = await db.query(
+		"SELECT u.id,u.default_tenant_id FROM crm.users u JOIN crm.auth_tokens a ON a.user_id=u.id WHERE a.purpose='reset_password' AND a.token_hash=$1 AND a.used_at IS NULL AND a.expires_at>now()",
+		[digest(token)],
+	);
+	if (!u) return 400;
+	const secret = await hash(password, {
+		memoryCost: 19456,
+		timeCost: 2,
+		parallelism: 1,
+	});
+	return tx(db, u.default_tenant_id, async (c) => {
+		const {
+			rows: [m],
+		} = await c.query(
+			"SELECT id,role FROM crm.memberships WHERE user_id=$1 AND status='active'",
+			[u.id],
+		);
+		if (
+			!m ||
+			!(
+				await c.query("SELECT crm.reset_password($1,$2,$3) ok", [
+					u.id,
+					digest(token),
+					secret,
+				])
+			).rows[0].ok
+		)
+			return 400;
+		await securityNotice(
+			c,
+			{
+				user_id: u.id,
+				tenant_id: u.default_tenant_id,
+				membership_id: m.id,
+				role: m.role,
+			},
+			"password_reset",
+			randomUUID(),
+		);
+		return 201;
+	});
+}
+
+function weak(password: string) {
+	return /^(?:password|letmein|qwerty|123456|admin|welcome|iloveyou|saleslib)|^(.)\1+$/i.test(
+		password,
+	);
 }

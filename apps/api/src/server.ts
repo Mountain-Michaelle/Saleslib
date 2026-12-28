@@ -48,6 +48,8 @@ app.get("/mark.svg", serveStatic({ root }));
 for (const path of [
 	"/",
 	"/billing",
+	"/forgot-password",
+	"/reset-password",
 	"/signup",
 	"/verify-email",
 	"/sign-in",
@@ -108,7 +110,7 @@ app.post(
 		return ok ? c.body(null, 204) : c.body(null, 400);
 	},
 );
-app.route("/api/v1", identityRoutes(identity(api), origins));
+app.route("/api/v1", identityRoutes(identity(api, worker), origins));
 app.onError((error, c) => {
 	logFailure(c.get("id"), error);
 	if (c.req.path.startsWith("/api/v1/"))

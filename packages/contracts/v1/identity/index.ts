@@ -1,10 +1,17 @@
 import { z } from "zod/mini";
+export const challenge = z.discriminatedUnion("challenge", [
+	z.object({ challenge: z.literal("verify") }),
+	z.object({ challenge: z.literal("enroll"), uri: z.string() }),
+	z.object({ challenge: z.literal("backup"), codes: z.array(z.string()) }),
+]);
 export const credentials = z.strictObject({
 	email: z.pipe(
 		z.string().check(z.trim(), z.toLowerCase()),
 		z.email().check(z.maxLength(254)),
 	),
 	password: z.string().check(z.minLength(1), z.maxLength(256)),
+	code: z.optional(z.string().check(z.trim(), z.maxLength(24))),
+	regenerate: z.optional(z.boolean()),
 });
 export const session = z.strictObject({
 	user_id: z.uuid(),
@@ -44,4 +51,9 @@ export const activation = z.strictObject({
 	timezone: z.string().check(z.maxLength(80)),
 	locale: z.string().check(z.maxLength(35)),
 	currency: z.enum(["USD", "NGN", "JPY", "KWD"]),
+});
+export const resetRequest = z.strictObject({ email: credentials.shape.email });
+export const resetPassword = z.strictObject({
+	token: activation.shape.token,
+	password: activation.shape.password,
 });

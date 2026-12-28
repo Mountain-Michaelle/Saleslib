@@ -11,3 +11,17 @@ Review whenever a trust boundary changes. Anonymous browsers reach the HTTP prob
 | Forged callback changing billing records | Planned signature verification and idempotent processing | Require replay and reconciliation drills before payment integration. |
 | Compromised application exposing integration credentials | Restrict environment access, omit payloads and keys from logs, verify remote TLS | Process compromise still exposes credentials. Rehearse rotation before enabling integrations. |
 | Backup operator losing customer data | Independent encrypted dumps and continuous WAL recovery | Local restore and PITR drills cover PostgreSQL only. Verify hosted retention, separate key custody and object recovery before onboarding. |
+
+## Stage 5 review
+
+| Boundary | Current control | Remaining exposure |
+| --- | --- | --- |
+| Browser and identity | Argon2id, secure session cookies, origin checks, shared throttles, private pilot approval and email verification | Verify proxy client IP handling and email delivery on the deployed edge. Review pending workspace retention. |
+| Authenticator and recovery | TOTP secrets encrypted with authenticated JWE, verified setup, single-use time steps and hashed recovery codes. Reset revokes sessions and preserves MFA. | Back up the encryption key separately. Test key rotation before replacement. Recovery without a code requires human review. |
+| Platform operations | An independent operator grant and MFA protect queue metadata. Replays check the target state and audit the operator and reason. | Check alerts reach the operator. Keep job contents out of tickets. Restrict grant administration to the database administrator. |
+| Billing | Signed events, unique provider IDs, subscription binding, scoped reconciliation and checkout retries | Rehearse with an actual test merchant account before enabling any live payment. Validate dispute delivery and provider errors. |
+| Private storage | Scoped transfer credentials, separate encrypted archives and isolated restore checks | Verify retention policies and deletion handling before restoring any customer data. |
+
+### Recovery without an authenticator
+
+Try one saved recovery code first. On success revoke other sessions, notify the account and replace the codes using a trusted authenticator. Never request a code or password in a ticket. For a lost device without codes, open a restricted case and verify control of the registered address and the billing contact independently. Notify all current owners. Require a second owner's approval or a documented waiting period for a sole owner. Escalate disputes and freeze the request. Record evidence references and timestamps without storing credentials. No direct removal through database edits is authorized. Keep the account locked until an audited re-enrollment path is available.

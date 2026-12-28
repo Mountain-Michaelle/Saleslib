@@ -6,6 +6,7 @@ import { useApp } from "../contexts/app/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
 import { SignIn } from "../layouts/SignIn.tsx";
 
+const Recovery = lazy(() => import("../layouts/Recovery.tsx"));
 const Signup = lazy(() => import("../layouts/Signup.tsx"));
 const Workspace = lazy(() => import("../layouts/Workspace.tsx"));
 function Screen({ login }: { login: boolean }) {
@@ -30,6 +31,12 @@ function Screen({ login }: { login: boolean }) {
 				)}
 			</main>
 		);
+	if (login && location.pathname.endsWith("-password"))
+		return (
+			<Suspense fallback={bar}>
+				<Recovery bar={bar} />
+			</Suspense>
+		);
 	if (!session && login && location.pathname !== "/sign-in")
 		return (
 			<Suspense fallback={bar}>
@@ -47,6 +54,8 @@ function Screen({ login }: { login: boolean }) {
 	);
 }
 export const router = createBrowserRouter([
+	{ path: "/forgot-password", element: <Screen login /> },
+	{ path: "/reset-password", element: <Screen login /> },
 	{ path: "/signup", element: <Screen login /> },
 	{ path: "/verify-email", element: <Screen login /> },
 	{ path: "/sign-in", element: <Screen login /> },

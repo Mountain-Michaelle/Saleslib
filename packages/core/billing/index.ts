@@ -50,5 +50,5 @@ export async function expireTrial(api: Database, t: string) {
 	});
 }
 export { bind, type Provider, receive, routePending } from "./events.ts";
-export { checkout, offers, publish, renewal } from "./offers.ts";
+export { approve, checkout, offers, publish, renewal } from "./offers.ts";
 export { processCheckout, processRenewal, stripeProvider } from "./stripe.ts";

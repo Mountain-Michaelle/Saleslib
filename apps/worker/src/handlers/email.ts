@@ -1,6 +1,11 @@
 import { Rejection } from "@saleslib/core/crm";
 
 const messages: Record<string, string> = {
+	mfa_enrolled: "An authenticator was added to your Saleslib account",
+	mfa_recovery: "A Saleslib recovery code was used",
+	mfa_regenerated: "Your Saleslib recovery codes were replaced",
+	password_reset: "Your Saleslib password was changed",
+	"auth.reset": "Reset your Saleslib password",
 	"auth.verify": "Verify your Saleslib email",
 	"task.reminder": "Your task is due",
 	"contact.assigned": "A new lead was assigned to you",
@@ -37,7 +42,7 @@ export function provider(
 				to: [to],
 				subject,
 				text: link
-					? `Finish creating your Saleslib workspace within 30 minutes: ${link} If you did not request this, ignore this email.`
+					? `${event === "auth.reset" ? "Reset your password" : "Finish creating your Saleslib workspace"} within 30 minutes: ${link} If you did not request this, ignore this email.`
 					: `${subject}. Sign in to Saleslib to review it.`,
 			}),
 		});

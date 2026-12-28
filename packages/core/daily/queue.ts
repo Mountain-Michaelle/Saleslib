@@ -118,6 +118,8 @@ export async function processOne(
 			!(
 				["suspended", "cancelling"].includes(row.status) &&
 				[
+					"auth.reset",
+					"auth.security",
 					"billing.checkout",
 					"billing.renewal",
 					"billing.refresh",

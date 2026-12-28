@@ -27,7 +27,10 @@ for (const file of [
 	)) {
 		if (
 			[
+				"pilot_access",
 				"operators",
+				"mfa_credentials",
+				"mfa_backup_codes",
 				"auth_tokens",
 				"billing_events",
 				"schema_version",

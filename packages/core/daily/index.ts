@@ -5,6 +5,7 @@ import {
 	processCheckout,
 	processRenewal,
 } from "../billing/index.ts";
+import { securityMail } from "../identity/mfa.ts";
 import { deliverVerification } from "../identity/signup.ts";
 import { notify, type Send } from "./alerts.ts";
 import { transfer } from "./csv.ts";
@@ -20,21 +21,23 @@ export function tick(
 	billing?: Provider,
 ) {
 	return processOne(worker, api, (j, data) =>
-		j.type === "billing.renewal"
-			? processRenewal(api, j, data.id)
-			: j.type === "billing.checkout"
-				? processCheckout(api, j, data.id)
-				: ["billing.refresh", "billing.event", "billing.reconcile"].includes(
-							j.type,
-						)
-					? processPayment(api, j, data.id, billing)
-					: j.type === "billing.trial"
-						? expireTrial(api, j.tenant_id)
-						: j.type === "auth.verify"
-							? deliverVerification(api, j, data.id, send)
-							: j.type.startsWith("csv.")
-								? transfer(api, j, data.id)
-								: notify(api, j, data, send),
+		j.type === "auth.security"
+			? securityMail(api, j, data, send)
+			: j.type === "billing.renewal"
+				? processRenewal(api, j, data.id)
+				: j.type === "billing.checkout"
+					? processCheckout(api, j, data.id)
+					: ["billing.refresh", "billing.event", "billing.reconcile"].includes(
+								j.type,
+							)
+						? processPayment(api, j, data.id, billing)
+						: j.type === "billing.trial"
+							? expireTrial(api, j.tenant_id)
+							: j.type === "auth.verify" || j.type === "auth.reset"
+								? deliverVerification(api, j, data.id, send)
+								: j.type.startsWith("csv.")
+									? transfer(api, j, data.id)
+									: notify(api, j, data, send),
 	);
 }
 export { csvLine } from "./csv.ts";

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, request } from "../../shared/api-client/index.ts";
 import { Button, Field } from "../../shared/ui/index.tsx";
+import Operations from "./Operations.tsx";
 
 const money = (minor: number) =>
 	new Intl.NumberFormat("en-US", { currency: "USD", style: "currency" }).format(
@@ -47,11 +48,13 @@ export function Offers({
 			await refetch();
 			refresh();
 			say(
-				action === "pricing"
-					? "Prices published for new purchases."
-					: action === "renewal"
-						? "Renewal update requested. Refresh to check the confirmed status."
-						: "Checkout requested.",
+				action === "approve"
+					? "Pilot access approved."
+					: action === "pricing"
+						? "Prices published for new purchases."
+						: action === "renewal"
+							? "Renewal update requested. Refresh to check the confirmed status."
+							: "Checkout requested.",
 			);
 		} catch (e) {
 			say(
@@ -144,6 +147,47 @@ export function Offers({
 					</form>
 				</details>
 			)}
+
+			{data.operator && (
+				<section className="border rounded-xl p-5 grid gap-4">
+					<h3 className="font-semibold">Pilot access</h3>
+					<p>
+						Approve an email for 14 days. Share the signup address with the
+						participant. They’ll verify their email and create their own
+						workspace.
+					</p>
+					<code className="break-all">{location.origin}/signup</code>
+					<form
+						className="grid gap-4"
+						onSubmit={(e) => {
+							e.preventDefault();
+							const form = e.currentTarget;
+							void submit("approve", Object.fromEntries(new FormData(form)));
+							form.reset();
+						}}
+					>
+						<Field
+							id="pilot-email"
+							type="email"
+							name="email"
+							label="Participant email"
+							required
+						/>
+						<Field
+							id="pilot-confirm"
+							type="password"
+							name="password"
+							label="Operator password"
+							autoComplete="current-password"
+							required
+						/>
+						<Button type="submit" disabled={busy}>
+							Approve pilot access
+						</Button>
+					</form>
+				</section>
+			)}
+			{data.operator && <Operations tenant={tenant} />}
 			{data.operator && monthly && (
 				<section className="border rounded-xl p-5 grid gap-4">
 					<h3 className="font-semibold">Platform pricing</h3>

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { prices } from "@saleslib/contracts/v1/billing";
+import { credentials } from "@saleslib/contracts/v1/identity";
 import { allowsTenant } from "../authz/index.ts";
 import { type Context, check } from "../crm/transaction.ts";
 import { enqueue } from "../daily/queue.ts";
@@ -142,4 +143,16 @@ export async function renewal(ctx: Context, key: string, body: unknown) {
 		);
 	}
 	return { status: 200 as const, body: { pending: true } };
+}
+export async function approve(ctx: Context, _key: string, body: unknown) {
+	check(await operator(ctx), "forbidden", 403);
+	check(body && typeof body === "object" && "email" in body);
+	const parsed = credentials.shape.email.safeParse(body.email);
+	check(parsed.success, "invalid_email");
+	await ctx.db.query("SELECT crm.approve_pilot($1,$2,$3)", [
+		ctx.m,
+		parsed.data,
+		ctx.requestId,
+	]);
+	return { status: 200 as const, body: { ok: true } };
 }

@@ -7,6 +7,8 @@ import {
 	withTenantTransaction as tx,
 } from "@saleslib/db/gateway";
 import { allowsTenant } from "../authz/index.ts";
+import { factor, required } from "./mfa.ts";
+import { dashboard, review } from "./operations.ts";
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
 const dummy = hash(randomBytes(32), {
@@ -58,9 +60,14 @@ async function membership(c: TenantQuery, user: string) {
 	);
 	return rows.length === 1 ? session.parse(rows[0]) : null;
 }
-export function identity(db: Database) {
+export function identity(db: Database, worker: Database) {
 	async function login(
-		input: { email: string; password: string },
+		input: {
+			email: string;
+			password: string;
+			code?: string;
+			regenerate?: boolean;
+		},
 		info: RequestInfo,
 		previous?: string,
 	) {
@@ -89,6 +96,9 @@ export function identity(db: Database) {
 				if (!updated.rowCount) throw Error("Concurrent identity change");
 				const who = await membership(c, user.id);
 				if (!who) throw new InactiveMembership();
+				const proof = await factor(c, who, input, info.requestId);
+				if (proof === null) return null;
+				if (typeof proof === "object") return proof;
 				if (previous)
 					await c.query(
 						"UPDATE crm.sessions SET revoked_at=now(),revoked_reason='rotation' WHERE token_hash=$1 AND user_id=$2 AND revoked_at IS NULL",
@@ -98,9 +108,16 @@ export function identity(db: Database) {
 				const {
 					rows: [created],
 				} = await c.query(
-					`INSERT INTO crm.sessions(user_id,tenant_id,active_membership_id,token_hash,expires_at,ip)
- VALUES($1,$2,$3,$4,now()+interval '12 hours',$5) RETURNING id`,
-					[user.id, who.tenant_id, who.membership_id, digest(token), info.ip],
+					`INSERT INTO crm.sessions(user_id,tenant_id,active_membership_id,token_hash,expires_at,ip,mfa_verified_at)
+ VALUES($1,$2,$3,$4,now()+interval '12 hours',$5,CASE WHEN $6 THEN now() END) RETURNING id`,
+					[
+						user.id,
+						who.tenant_id,
+						who.membership_id,
+						digest(token),
+						info.ip,
+						proof,
+					],
 				);
 				await audit(c, info, who, "session.login", created.id);
 				await c.query("UPDATE crm.login_limits SET attempts=0 WHERE key=$1", [
@@ -141,13 +158,25 @@ export function identity(db: Database) {
 			const {
 				rows: [s],
 			} = await c.query(
-				`SELECT s.id,s.user_id,s.active_membership_id FROM crm.sessions s JOIN crm.users u ON u.id=s.user_id
+				`SELECT s.id,s.user_id,s.active_membership_id,s.mfa_verified_at FROM crm.sessions s JOIN crm.users u ON u.id=s.user_id
  WHERE s.token_hash=$1 AND s.tenant_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active' AND u.email_verified_at IS NOT NULL`,
 				[key, binding.tenant_id],
 			);
 			if (!s) return null;
 			const who = await membership(c, s.user_id);
 			if (!who || s.active_membership_id !== who.membership_id) return null;
+			if (
+				!s.mfa_verified_at &&
+				action !== "logout" &&
+				((await required(c, who)) ||
+					(
+						await c.query(
+							"SELECT 1 FROM crm.mfa_credentials WHERE user_id=$1 AND verified_at IS NOT NULL AND revoked_at IS NULL",
+							[s.user_id],
+						)
+					).rowCount)
+			)
+				return null;
 			if (typeof action === "function")
 				return { who, page: await action(c, who) };
 			if (action === "logout") {
@@ -204,14 +233,38 @@ export function identity(db: Database) {
 		).rows[0];
 		return !!user && (await verify(user.password_hash, password));
 	}
+	async function operations(token: string, info: RequestInfo, body?: unknown) {
+		const result = await access(
+			token,
+			async (c, who) =>
+				(
+					await c.query(
+						"SELECT crm.is_operator($1) AND EXISTS(SELECT FROM crm.sessions WHERE token_hash=$2 AND mfa_verified_at IS NOT NULL) ok",
+						[who.membership_id, digest(token)],
+					)
+				).rows[0].ok === true,
+			info,
+		);
+		if (!result?.page) return null;
+		return {
+			tenant: result.who.tenant_id,
+			data:
+				body === undefined
+					? await dashboard(worker)
+					: await review(db, digest(token), body, info.requestId),
+		};
+	}
 	return {
+		operations,
 		login,
 		access,
 		confirm,
+		forgot: (body: unknown, ip: string) => forgot(db, body, ip),
+		reset: (body: unknown, ip: string) => reset(db, body, ip),
 		signup: (body: unknown, ip: string) => register(db, body, ip),
 		activate: (body: unknown, ip: string) => activate(db, body, ip),
 	};
 }
 class InactiveMembership extends Error {}
 
-import { activate, register } from "./signup.ts";
+import { activate, forgot, register, reset } from "./signup.ts";

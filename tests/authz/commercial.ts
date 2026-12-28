@@ -30,6 +30,7 @@ test("Owner signup, verification and sign in", {
 	await owner.query(readFileSync("packages/db/seeds/pilot.sql", "utf8"));
 	const email = `${randomUUID()}@example.org`,
 		password = randomBytes(30).toString("hex");
+	await owner.query("INSERT INTO crm.pilot_access(email) VALUES($1)", [email]);
 	process.env.SESSION_KEY = randomBytes(32).toString("hex");
 	delete process.env.SIGNUP_EMAILS;
 	delete process.env.TRIAL_DAYS;
@@ -104,6 +105,12 @@ test("Owner signup, verification and sign in", {
 		[email],
 	);
 	await page.reload();
+	await page
+		.getByLabel("Participant email")
+		.fill(`${randomUUID()}@example.org`);
+	await page.getByLabel("Operator password").fill(password);
+	await page.getByText("Approve pilot access").click();
+	await page.getByText("Pilot access approved.").waitFor();
 	await page.getByLabel("Monthly price (USD)").fill("12");
 	await page.getByLabel("Annual discount (%)").fill("15");
 	await page.getByLabel("Confirm password").fill(password);

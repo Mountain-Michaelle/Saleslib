@@ -1,17 +1,20 @@
 import { credentials } from "@saleslib/contracts/v1/identity";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
-import { ApiError } from "../../shared/api-client/index.ts";
+import { ApiError, FactorStep } from "../../shared/api-client/index.ts";
 import { copy } from "../../shared/messages.ts";
 import { Button, Field, Icon } from "../../shared/ui/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
 import styles from "./identity.module.css";
 
+const Factor = lazy(() => import("./Factor.tsx"));
 export function SignIn({ bar }: { bar: ReactNode }) {
 	const { login, status } = useAuth();
+	const [step, next] = useState<FactorStep["step"]>();
 	const [problem, setProblem] = useState("");
 	const {
 		register,
+		getValues,
 		handleSubmit,
 		formState: { errors, isSubmitting },
 	} = useForm<{ email: string; password: string }>();
@@ -20,6 +23,10 @@ export function SignIn({ bar }: { bar: ReactNode }) {
 		try {
 			await login(data);
 		} catch (error) {
+			if (error instanceof FactorStep) {
+				next(error.step);
+				return;
+			}
 			setProblem(
 				error instanceof ApiError
 					? error.status === 429
@@ -36,52 +43,66 @@ export function SignIn({ bar }: { bar: ReactNode }) {
 			<div className={styles.panel}>
 				{bar}
 				<section className={styles.form}>
-					<h1>{copy.title}</h1>
-					<p className={styles.sub}>
-						{status === "expired" ? copy.expired : copy.subtitle}
-					</p>
-					<form onSubmit={submit} noValidate className="grid gap-5">
-						<Field
-							id="email"
-							label={copy.email}
-							type="email"
-							autoComplete="username"
-							placeholder={copy.example}
-							error={errors.email?.message}
-							{...register("email", {
-								validate: (value) =>
-									credentials.shape.email.safeParse(value).success ||
-									copy.badEmail,
-							})}
-						/>
-						<Field
-							id="password"
-							label={copy.password}
-							type="password"
-							autoComplete="current-password"
-							placeholder={copy.placeholder}
-							error={errors.password?.message}
-							{...register("password", {
-								validate: (value) =>
-									credentials.shape.password.safeParse(value).success ||
-									copy.missing,
-							})}
-						/>
-						{problem && <p role="alert">{problem}</p>}
-						<div className="mt-1">
-							<Button type="submit" disabled={isSubmitting}>
-								{isSubmitting ? copy.pending : copy.signin}
-								<Icon name="arrow" />
-							</Button>
-						</div>
-					</form>
-					<a className="block text-center mt-5 underline" href="/signup">
-						Create workspace
-					</a>
-					<p className={styles.hint}>
-						<Icon name="lock" />
-						{copy.note}
-					</p>
+					{step ? (
+						<Suspense fallback={<p role="status">Loading…</p>}>
+							<Factor step={step} next={next} account={getValues()} />
+						</Suspense>
+					) : (
+						<>
+							<h1>{copy.title}</h1>
+							<p className={styles.sub}>
+								{status === "expired" ? copy.expired : copy.subtitle}
+							</p>
+							<form onSubmit={submit} noValidate className="grid gap-5">
+								<Field
+									id="email"
+									label={copy.email}
+									type="email"
+									autoComplete="username"
+									placeholder={copy.example}
+									error={errors.email?.message}
+									{...register("email", {
+										validate: (value) =>
+											credentials.shape.email.safeParse(value).success ||
+											copy.badEmail,
+									})}
+								/>
+								<Field
+									id="password"
+									label={copy.password}
+									type="password"
+									autoComplete="current-password"
+									placeholder={copy.placeholder}
+									error={errors.password?.message}
+									{...register("password", {
+										validate: (value) =>
+											credentials.shape.password.safeParse(value).success ||
+											copy.missing,
+									})}
+								/>
+								{problem && <p role="alert">{problem}</p>}
+								<div className="mt-1">
+									<Button type="submit" disabled={isSubmitting}>
+										{isSubmitting ? copy.pending : copy.signin}
+										<Icon name="arrow" />
+									</Button>
+								</div>
+							</form>
+							<a
+								className="block text-center mt-5 underline"
+								href="/forgot-password"
+							>
+								Forgot password?
+							</a>
+							<a className="block text-center mt-5 underline" href="/signup">
+								Create workspace
+							</a>
+							<p className={styles.hint}>
+								<Icon name="lock" />
+								{copy.note}
+							</p>
+						</>
+					)}
 				</section>
 			</div>
 			<div className={styles.poster} aria-hidden="true">

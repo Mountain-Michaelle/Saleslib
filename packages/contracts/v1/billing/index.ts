@@ -36,3 +36,25 @@ export const catalog = z.object({
 	pending: z.boolean(),
 	url: z.nullable(z.string()),
 });
+export const decision = z.strictObject({
+	id: z.uuid(),
+	tenant_id: z.uuid(),
+	reason: z.string().check(z.trim(), z.minLength(5), z.maxLength(400)),
+	action: z.enum(["resolve", "replay"]),
+	dead_at: z.iso.datetime(),
+});
+export const queue = z.object({
+	dead: z.coerce.number(),
+	retrying: z.coerce.number(),
+	oldest: z.coerce.number(),
+	jobs: z.array(
+		z.object({
+			id: z.uuid(),
+			tenant_id: z.uuid(),
+			type: z.string(),
+			attempts: z.number(),
+			last_error_kind: z.nullable(z.string()),
+			dead_at: z.iso.datetime(),
+		}),
+	),
+});

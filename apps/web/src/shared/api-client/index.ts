@@ -1,6 +1,7 @@
 import { contact, contactPage } from "@saleslib/contracts/v1/contacts";
 import {
 	auditPage,
+	challenge,
 	credentials,
 	failure,
 	session,
@@ -42,14 +43,27 @@ export async function request(
 	if (!response.ok) throw new ApiError(response, data);
 	return { tenant, data };
 }
+export class FactorStep extends Error {
+	step: ReturnType<typeof challenge.parse>;
+	constructor(data: unknown) {
+		super("factor_required");
+		this.step = challenge.parse(data);
+	}
+}
 async function sessionRequest(path: string, init: RequestInit) {
 	const { data, tenant } = await request(path, init);
+	if (data?.challenge) throw new FactorStep(data);
 	const current = session.parse(data);
 	if (current.tenant_id !== tenant) throw Error("tenant_mismatch");
 	return current;
 }
 export function signIn(
-	input: { email: string; password: string },
+	input: {
+		email: string;
+		password: string;
+		code?: string;
+		regenerate?: boolean;
+	},
 	key = crypto.randomUUID(),
 	signal?: AbortSignal,
 ) {

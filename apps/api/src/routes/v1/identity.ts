@@ -9,6 +9,7 @@ import {
 import { download, maxBytes } from "@saleslib/contracts/v1/daily";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
 import {
+	approve,
 	checkout,
 	offers,
 	overview,
@@ -118,7 +119,7 @@ export function identityRoutes(
 		}
 		await next();
 	});
-	for (const name of ["signup", "activate"] as const)
+	for (const name of ["signup", "activate", "forgot", "reset"] as const)
 		app.post(`/${name}`, async (c) => {
 			if (c.req.header("content-type")?.split(";")[0] !== "application/json")
 				return deny(c, 400, "invalid_request");
@@ -148,6 +149,7 @@ export function identityRoutes(
 			return deny(c, 429, "rate_limited");
 		}
 		if (!result) return deny(c, 401, "invalid_credentials");
+		if ("challenge" in result) return c.json(result, 202);
 		setCookie(c, cookie, result.token, { ...flags, maxAge: 43200 });
 		c.header("X-Tenant-Id", result.who.tenant_id);
 		return c.json(result.who, 201);
@@ -316,9 +318,31 @@ export function identityRoutes(
 			throw error;
 		}
 	}
+	app.on(["GET", "POST"], "/operations", async (c) => {
+		const write = c.req.method === "POST";
+		if (
+			write &&
+			(!c.req.header("Idempotency-Key") ||
+				c.req.header("Content-Type")?.split(";")[0] !== "application/json")
+		)
+			return deny(c, 400, "invalid_request");
+		try {
+			const out = await service.operations(
+				getCookie(c, cookie) ?? "",
+				info(c),
+				write ? await c.req.json().catch(() => null) : undefined,
+			);
+			if (!out) return deny(c, 403, "forbidden");
+			c.header("X-Tenant-Id", out.tenant);
+			return c.json(out.data);
+		} catch (e) {
+			if (e instanceof Rejection) return deny(c, e.status, e.message);
+			throw e;
+		}
+	});
 	app.get("/billing/offers", (c) => crm(c, offers));
 	app.post("/billing/checkout", (c) => crm(c, checkout));
-	for (const command of ["pricing", "renewal"])
+	for (const command of ["pricing", "renewal", "approve"])
 		app.post(`/billing/${command}`, async (c) => {
 			const body = await c.req.json().catch(() => null);
 			if (
@@ -333,7 +357,14 @@ export function identityRoutes(
 				))
 			)
 				return deny(c, 403, "password_required");
-			return crm(c, command === "pricing" ? publish : renewal);
+			return crm(
+				c,
+				command === "pricing"
+					? publish
+					: command === "approve"
+						? approve
+						: renewal,
+			);
 		});
 	app.get("/billing", (c) => crm(c, overview));
 	app.get("/notifications", (c) => crm(c, inbox));
