@@ -130,7 +130,11 @@ test("API and worker startup report all actionable issues and redact credentials
 				"ALLOWED_ORIGINS invalid",
 			])
 				assert.ok(result.stderr.includes(issue), result.stderr);
-		else assert.doesNotMatch(result.stderr, /PORT|SESSION_KEY|ALLOWED_ORIGINS/);
+		else {
+			assert.doesNotMatch(result.stderr, /PORT/);
+			assert.match(result.stderr, /SESSION_KEY invalid/);
+			assert.match(result.stderr, /ALLOWED_ORIGINS invalid/);
+		}
 		assert.doesNotMatch(
 			result.stdout + result.stderr,
 			/private-canary|file:\/\/|postgres:\/\//,

@@ -1,6 +1,7 @@
 import { summary } from "@saleslib/contracts/v1/billing";
 import { useQuery } from "@tanstack/react-query";
 import { request } from "../../shared/api-client/index.ts";
+import { Offers } from "./Offers.tsx";
 
 const labels: Record<string, string> = {
 	seats: "Seats",
@@ -11,11 +12,13 @@ const labels: Record<string, string> = {
 	lead_forms_max: "Lead forms",
 };
 export default function Billing({ tenant }: { tenant: string }) {
-	const { data, error } = useQuery({
+	const { data, error, refetch } = useQuery({
 		queryKey: [tenant, "billing"],
 		queryFn: async () =>
 			summary.parse((await request("billing", {}, tenant)).data),
 		retry: false,
+		refetchInterval: (q) =>
+			q.state.data?.status === "trialing" ? 15000 : false,
 	});
 	if (error) return <p role="alert">Unable to load subscription details.</p>;
 	if (!data) return <p role="status">Loading subscription…</p>;
@@ -31,6 +34,11 @@ export default function Billing({ tenant }: { tenant: string }) {
 					</p>
 				)}
 			</div>
+			<Offers
+				tenant={tenant}
+				refresh={() => void refetch()}
+				trial={["trialing", "expired"].includes(data.status)}
+			/>
 			<dl className="grid gap-6">
 				{data.limits.map((item) => (
 					<div key={item.key}>

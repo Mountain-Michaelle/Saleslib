@@ -20,22 +20,17 @@ function verification(id: string) {
 		.update(`verify-email/${id}`)
 		.digest("base64url");
 }
-function allowed(email: string) {
-	return process.env.SIGNUP_EMAILS?.split(",").some(
-		(e) => e.trim().toLowerCase() === email,
-	);
-}
 export async function register(db: Database, body: unknown, ip: string) {
 	const result = signup.safeParse(body);
 	if (!result.success) return 400;
 	const { name, email } = result.data;
-	if (!process.env.SIGNUP_EMAILS || !process.env.SESSION_KEY) return 503;
+	if (!process.env.SESSION_KEY) return 503;
 	if (
 		!(await consume(db, `signup:${ip}`, 20)) ||
 		!(await consume(db, `signup-mail:${email}`, 5))
 	)
 		return 429;
-	if (!allowed(email)) return 202;
+
 	const {
 		rows: [existing],
 	} = await db.query(
@@ -84,7 +79,7 @@ export async function deliverVerification(
 		"SELECT u.email FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE a.id=$1 AND u.default_tenant_id=$2 AND a.token_hash=$3 AND a.used_at IS NULL AND a.expires_at>now() AND u.email_verified_at IS NULL",
 		[id, j.tenant_id, digest(verification(id))],
 	);
-	if (!row || !allowed(row.email)) return;
+	if (!row) return;
 	const origin = process.env.ALLOWED_ORIGINS?.split(",")[0];
 	if (
 		!send ||
@@ -136,13 +131,13 @@ export async function activate(db: Database, body: unknown, ip: string) {
 		"SELECT u.default_tenant_id,u.email FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() AND u.email_verified_at IS NULL",
 		[digest(token)],
 	);
-	if (!r || !allowed(r.email)) return 400;
+	if (!r) return 400;
 	const secret = await hash(password, {
 		memoryCost: 19456,
 		timeCost: 2,
 		parallelism: 1,
 	});
-	const days = Number(process.env.TRIAL_DAYS);
+	const days = Number(process.env.TRIAL_DAYS ?? 14);
 	if (!Number.isInteger(days) || days <= 0 || days > 3650) return 503;
 	return tx(db, r.default_tenant_id, async (c) => {
 		if (

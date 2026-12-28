@@ -8,7 +8,13 @@ import {
 } from "@saleslib/contracts/v1/crm";
 import { download, maxBytes } from "@saleslib/contracts/v1/daily";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
-import { overview } from "@saleslib/core/billing";
+import {
+	checkout,
+	offers,
+	overview,
+	publish,
+	renewal,
+} from "@saleslib/core/billing";
 import {
 	type Collection,
 	type Context as ContextCRM,
@@ -281,7 +287,8 @@ export function identityRoutes(
 					if (
 						["suspended", "cancelling"].includes(who.tenant_status ?? "") &&
 						c.req.method !== "GET" &&
-						!c.req.path.endsWith("/exports")
+						!c.req.path.endsWith("/exports") &&
+						!c.req.path.endsWith("/billing/checkout")
 					)
 						throw new Rejection(403, "read_only");
 					return run(await context(db, who, c.get("id")), key, body);
@@ -309,6 +316,25 @@ export function identityRoutes(
 			throw error;
 		}
 	}
+	app.get("/billing/offers", (c) => crm(c, offers));
+	app.post("/billing/checkout", (c) => crm(c, checkout));
+	for (const command of ["pricing", "renewal"])
+		app.post(`/billing/${command}`, async (c) => {
+			const body = await c.req.json().catch(() => null);
+			if (
+				!body ||
+				typeof body !== "object" ||
+				!("password" in body) ||
+				typeof body.password !== "string" ||
+				!(await service.confirm(
+					getCookie(c, cookie) ?? "",
+					body.password,
+					info(c),
+				))
+			)
+				return deny(c, 403, "password_required");
+			return crm(c, command === "pricing" ? publish : renewal);
+		});
 	app.get("/billing", (c) => crm(c, overview));
 	app.get("/notifications", (c) => crm(c, inbox));
 	app.post("/notifications/preferences", (c) => crm(c, preference));

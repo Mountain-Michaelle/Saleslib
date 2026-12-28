@@ -117,28 +117,25 @@ export function readConfig(
 			);
 		}
 	}
-	if (staging && values.SIGNUP_EMAILS !== undefined) {
-		if (
-			!values.SIGNUP_EMAILS.split(",").every(
-				(v) => z.email().safeParse(v.trim()).success,
-			)
-		)
-			issues.push(
-				"SIGNUP_EMAILS invalid. Enter comma-separated approved email addresses.",
-			);
-		if (service === "worker") {
-			validate("SESSION_KEY");
-			validate("ALLOWED_ORIGINS");
-			if (values.EMAIL_PROVIDER !== "resend")
-				issues.push("EMAIL_PROVIDER must be resend when signup is enabled.");
-		} else if (
-			!/^[1-9]\d{0,3}$/.test(values.TRIAL_DAYS ?? "") ||
-			Number(values.TRIAL_DAYS) > 3650
-		)
-			issues.push(
-				"TRIAL_DAYS missing or invalid. Enter a whole number from 1 to 3650.",
-			);
+	if (staging && service === "worker" && values.EMAIL_PROVIDER === "resend") {
+		validate("SESSION_KEY");
+		validate("ALLOWED_ORIGINS");
 	}
+	for (const key of ["TRIAL_DAYS", "PAYMENT_GRACE_DAYS"] as const) {
+		const value = values[key];
+		if (
+			value !== undefined &&
+			(!/^[1-9]\d{0,3}$/.test(value) || Number(value) > 3650)
+		)
+			issues.push(`${key} invalid. Enter a whole number from 1 to 3650.`);
+	}
+	if (
+		values.STRIPE_SECRET_KEY &&
+		!values.STRIPE_SECRET_KEY.startsWith("sk_test_")
+	)
+		issues.push(
+			"STRIPE_SECRET_KEY invalid. Only Stripe test mode is supported during staging.",
+		);
 	if (staging) {
 		validate("CRM_R2_ENDPOINT");
 		validate("CRM_R2_BUCKET");

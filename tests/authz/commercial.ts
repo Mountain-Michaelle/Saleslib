@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { chromium } from "@playwright/test";
-import { bind, type Provider, receive } from "@saleslib/core/billing";
+import { changeUsage } from "@saleslib/core/authz";
+import {
+	bind,
+	type Provider,
+	processCheckout,
+	receive,
+} from "@saleslib/core/billing";
 import { tick } from "@saleslib/core/daily";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { Webhook } from "standardwebhooks";
+import { claim, finish } from "../../packages/core/daily/queue.ts";
 
 test("Owner signup, verification and sign in", {
 	timeout: 30000,
@@ -24,8 +31,10 @@ test("Owner signup, verification and sign in", {
 	const email = `${randomUUID()}@example.org`,
 		password = randomBytes(30).toString("hex");
 	process.env.SESSION_KEY = randomBytes(32).toString("hex");
-	process.env.SIGNUP_EMAILS = email;
-	process.env.TRIAL_DAYS = "14";
+	delete process.env.SIGNUP_EMAILS;
+	delete process.env.TRIAL_DAYS;
+	process.env.STRIPE_SECRET_KEY = `sk_test_${randomBytes(20).toString("hex")}`;
+	process.env.STRIPE_WEBHOOK_SECRET = randomBytes(24).toString("hex");
 	const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
 		stdio: ["ignore", "pipe", "inherit"],
 	});
@@ -83,6 +92,28 @@ test("Owner signup, verification and sign in", {
 		},
 	});
 	assert.equal(replay.status(), 400);
+	const price = { monthly: 1200, discount: 15, password, revision: 0 };
+	const postPrice = () =>
+		page.request.post(`${base}/api/v1/billing/pricing`, {
+			headers,
+			data: price,
+		});
+	assert.equal((await postPrice()).status(), 403);
+	await owner.query(
+		"INSERT INTO crm.operators(user_id) SELECT id FROM crm.users WHERE email=$1",
+		[email],
+	);
+	await page.reload();
+	await page.getByLabel("Monthly price (USD)").fill("12");
+	await page.getByLabel("Annual discount (%)").fill("15");
+	await page.getByLabel("Confirm password").fill(password);
+	await page.getByText("Publish pricing").click();
+	await page.getByText("Prices published for new purchases.").waitFor();
+	assert.equal((await postPrice()).status(), 409);
+	const annual = await owner.query(
+		"SELECT price_minor FROM crm.plans WHERE revision=1 AND billing_interval='year'",
+	);
+	assert.equal(Number(annual.rows[0].price_minor), 12240);
 	const tenant = (
 		await owner.query(
 			"SELECT default_tenant_id FROM crm.users WHERE email=$1",
@@ -106,6 +137,68 @@ test("Owner signup, verification and sign in", {
 		data: { first_name: "Denied" },
 	});
 	assert.equal(blocked.status(), 403);
+	const checkout = () =>
+		page.request.post(`${base}/api/v1/billing/checkout`, {
+			headers,
+			data: { code: "pilot_month_1" },
+		});
+	const first = await checkout();
+	assert.equal(first.status(), 200);
+	const { id } = await first.json();
+	assert.equal((await (await checkout()).json()).id, id);
+	const job = await claim(worker);
+	assert.ok(job && job.type === "billing.checkout");
+	let calls = 0;
+	const fake = {
+		checkout: {
+			sessions: {
+				create: async (_: unknown, opts: { idempotencyKey: string }) => {
+					assert.equal(opts.idempotencyKey, id);
+					if (!calls++) throw Error("Network timeout after provider success");
+					return {
+						status: "open",
+						id: `cs_${id}`,
+						client_reference_id: id,
+						url: "https://checkout.stripe.com/test",
+					};
+				},
+			},
+		},
+	} as unknown as Parameters<typeof processCheckout>[3];
+	await assert.rejects(processCheckout(api, job, id, fake));
+	await processCheckout(api, job, id, fake);
+	await finish(worker, job, "done");
+	await page.goto(`${base}/billing`);
+	await page.getByText("Payment processing").waitFor();
+	await page.getByText(/Workspace is read-only/).waitFor();
+	await tx(owner, tenant, (c) =>
+		c.query(
+			"UPDATE crm.outbox_events SET status='resolved' WHERE type='billing.checkout' AND status='pending'",
+		),
+	);
+	const stamp = Math.floor(Date.now() / 1000);
+	const event = JSON.stringify({
+		id: randomUUID(),
+		created: stamp,
+		type: "customer.subscription.updated",
+		livemode: false,
+		data: { object: { object: "subscription", id: `sub_${id}` } },
+	});
+	const post = async (time: number) => {
+		const signature = createHmac(
+			"sha256",
+			process.env.STRIPE_WEBHOOK_SECRET as string,
+		)
+			.update(`${time}.${event}`)
+			.digest("hex");
+		return page.request.post(`${base}/public/v1/webhooks/stripe`, {
+			headers: { "stripe-signature": `t=${time},v1=${signature}` },
+			data: event,
+		});
+	};
+	assert.equal((await post(stamp - 500)).status(), 400);
+	assert.equal((await post(stamp)).status(), 204);
+	assert.equal((await post(stamp)).status(), 204);
 });
 
 test("Signed billing events, retries, ordering, plan changes and missed delivery", async (t) => {
@@ -156,6 +249,7 @@ test("Signed billing events, retries, ordering, plan changes and missed delivery
 		asOf: new Date("2026-01-02Z"),
 	};
 	let timeout = false;
+	let kind = "subscription.updated";
 	const provider: Provider = {
 		name: "test",
 		verify(raw, h) {
@@ -164,7 +258,7 @@ test("Signed billing events, retries, ordering, plan changes and missed delivery
 				reference: string;
 				at: string;
 			};
-			return { ...data, type: "subscription.updated", at: new Date(data.at) };
+			return { ...data, type: kind, at: new Date(data.at) };
 		},
 		async fetchSubscription() {
 			if (timeout) throw Error("timeout");
@@ -238,4 +332,51 @@ test("Signed billing events, retries, ordering, plan changes and missed delivery
 	const recovered = await read();
 	assert.equal(recovered.status, "active");
 	assert.deepEqual(recovered.current_period_start, snapshot.start);
+	await tx(owner, tenant, (c) =>
+		c.query(
+			"INSERT INTO crm.usage_counters(tenant_id,metric_key,period_start,value) VALUES($1,'contacts','epoch',25000)",
+			[tenant],
+		),
+	);
+	await tx(api, tenant, (c) => changeUsage(c, tenant, "contacts", 1));
+	for (kind of ["charge.refunded", "charge.dispute.created"]) {
+		snapshot.asOf = new Date("2026-02-05Z");
+		assert.equal(
+			await deliver(
+				randomUUID(),
+				kind === "charge.refunded" ? "2026-02-03Z" : "2026-02-04Z",
+			),
+			204,
+		);
+		await drain();
+		assert.equal((await read()).status, "active");
+	}
+	kind = "subscription.updated";
+	snapshot = {
+		...snapshot,
+		asOf: new Date("2026-02-08Z"),
+		plan: "unknown",
+		status: "past_due",
+	};
+	const failedKey = randomUUID();
+	await deliver(failedKey, "2026-02-07Z");
+	await drain();
+	assert.equal((await read()).status, "active");
+	snapshot.plan = plan;
+	await tx(owner, tenant, (c) =>
+		c.query(
+			"UPDATE crm.outbox_events SET available_at=now() WHERE status='failed'",
+		),
+	);
+	await drain();
+	assert.equal((await read()).status, "past_due");
+	assert.equal(
+		(
+			await api.query(
+				"SELECT status FROM crm.billing_events WHERE provider='test' AND provider_event_id=$1",
+				[failedKey],
+			)
+		).rows[0].status,
+		"processed",
+	);
 });

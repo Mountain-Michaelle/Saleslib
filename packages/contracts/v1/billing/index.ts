@@ -14,3 +14,25 @@ export const summary = z.object({
 		}),
 	),
 });
+export const prices = z.strictObject({
+	monthly: z.number().check(z.int(), z.minimum(100), z.maximum(8000000)),
+	discount: z.number().check(z.int(), z.minimum(0), z.maximum(90)),
+	revision: z.number().check(z.int(), z.minimum(0)),
+	password: z.string().check(z.minLength(1), z.maxLength(256)),
+});
+export const offer = z.object({
+	code: z.string(),
+	billing_interval: z.enum(["month", "year"]),
+	price_minor: z.coerce.number(),
+	revision: z.number(),
+	annual_discount_percent: z.nullable(z.number()),
+});
+export const catalog = z.object({
+	operator: z.boolean(),
+	paid: z.boolean(),
+	cancelAt: z.nullable(z.iso.datetime()),
+	enabled: z.boolean(),
+	items: z.array(offer),
+	pending: z.boolean(),
+	url: z.nullable(z.string()),
+});

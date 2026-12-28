@@ -1,10 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { startup } from "@saleslib/config";
+import { routePending, stripeProvider } from "@saleslib/core/billing";
 import { tick } from "@saleslib/core/daily";
 import { connect, databaseOptions, verifyStartup } from "@saleslib/db/gateway";
 import { provider } from "./handlers/email.ts";
 
 startup("worker", databaseOptions);
+
+const payment = stripeProvider();
 const send = provider(process.env);
 const api = connect(process.env.API_URL),
 	worker = connect(process.env.WORKER_URL);
@@ -31,8 +34,9 @@ try {
 			if (Date.now() >= nextReport) {
 				nextReport = Date.now() + 60000;
 				await report();
+				if (payment) await routePending(api, payment);
 			}
-			if (!(await tick(worker, api, send))) await delay(1000);
+			if (!(await tick(worker, api, send, payment))) await delay(1000);
 		} catch {
 			console.error("Queue connection unavailable");
 			await delay(5000);

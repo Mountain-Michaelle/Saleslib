@@ -27,6 +27,7 @@ for (const file of [
 	)) {
 		if (
 			[
+				"operators",
 				"auth_tokens",
 				"billing_events",
 				"schema_version",

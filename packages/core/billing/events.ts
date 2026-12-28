@@ -18,6 +18,7 @@ type Snapshot = {
 };
 export interface Provider {
 	name: string;
+	resolveIntent?: (intent: string) => Promise<string | undefined>;
 	verify: (raw: string, headers: Headers) => Notice;
 	fetchSubscription: (reference: string) => Promise<Snapshot>;
 }
@@ -31,7 +32,7 @@ export async function bind(
 	ref: string,
 ) {
 	const updated = await c.query(
-		"UPDATE crm.subscriptions SET provider=$3,provider_subscription_id=$4 WHERE tenant_id=$1 AND id=$2 AND status IN ('trialing','active','past_due') AND (provider_subscription_id IS NULL OR (provider=$3 AND provider_subscription_id=$4)) RETURNING id",
+		"UPDATE crm.subscriptions SET provider=$3,provider_subscription_id=$4 WHERE tenant_id=$1 AND id=$2 AND status IN ('trialing','active','past_due','expired') AND (provider_subscription_id IS NULL OR (provider=$3 AND provider_subscription_id=$4)) RETURNING id",
 		[t, id, provider, ref],
 	);
 	if (!updated.rowCount) throw Error("Invalid subscription");
@@ -64,28 +65,61 @@ export async function receive(
 		"INSERT INTO crm.billing_events(provider,provider_event_id,type,payload) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
 		[provider.name, n.id, n.type, { raw, reference: n.reference, at: n.at }],
 	);
+	await routeEvent(db, provider.name, n.id, n.reference, request);
+	return 204;
+}
+async function routeEvent(
+	db: Database,
+	name: string,
+	id: string,
+	reference: string,
+	request: string,
+) {
 	const {
 		rows: [event],
 	} = await db.query(
-		`SELECT e.id,b.tenant_id FROM crm.billing_events e LEFT JOIN crm.billing_events b ON b.provider=$3 AND b.provider_event_id=e.payload->>'reference' WHERE e.provider=$1 AND e.provider_event_id=$2 AND e.status='received'`,
-		[provider.name, n.id, routing(provider.name)],
+		"SELECT e.id,b.tenant_id FROM crm.billing_events e JOIN crm.billing_events b ON b.provider=$3 AND b.provider_event_id=$4 WHERE e.provider=$1 AND e.provider_event_id=$2 AND e.status='received' AND e.tenant_id IS NULL",
+		[name, id, routing(name), reference],
 	);
-	if (!event) return 204;
-	await db.query(
-		"INSERT INTO crm.security_events(type,request_id,details) VALUES('billing.resolve',$1,$2)",
-		[request, { event: event.id, resolved: !!event.tenant_id }],
-	);
-	if (!event.tenant_id) return 503;
+	if (!event) return;
 	await tx(db, event.tenant_id, async (c) => {
+		const routed = await c.query(
+			"UPDATE crm.billing_events SET tenant_id=$2,resolved_reference=$3 WHERE id=$1 AND tenant_id IS NULL RETURNING id",
+			[event.id, event.tenant_id, reference],
+		);
+		if (!routed.rowCount) return;
 		await c.query(
-			"UPDATE crm.billing_events SET tenant_id=$2 WHERE id=$1 AND tenant_id IS NULL",
-			[event.id, event.tenant_id],
+			"INSERT INTO crm.security_events(type,request_id,details) VALUES('billing.resolve',$1,$2)",
+			[request, { event: event.id, resolved: true }],
 		);
 		await enqueue(c, event.tenant_id, "billing.event", `billing:${event.id}`, {
 			id: event.id,
 		});
 	});
-	return 204;
+}
+// Recover events stored before a checkout binding or interrupted before routing.
+export async function routePending(db: Database, provider: Provider) {
+	const { rows } = await db.query(
+		"SELECT id,provider_event_id,payload->>'reference' ref FROM crm.billing_events WHERE provider=$1 AND status='received' AND tenant_id IS NULL ORDER BY attempts,received_at LIMIT 25",
+		[provider.name],
+	);
+	for (const row of rows) {
+		await db.query(
+			"UPDATE crm.billing_events SET attempts=attempts+1 WHERE id=$1",
+			[row.id],
+		);
+		const ref = row.ref.startsWith("intent:")
+			? await provider.resolveIntent?.(row.ref.slice(7))
+			: row.ref;
+		if (ref)
+			await routeEvent(
+				db,
+				provider.name,
+				row.provider_event_id,
+				ref,
+				randomUUID(),
+			);
+	}
 }
 export async function processPayment(
 	db: Database,
@@ -95,12 +129,12 @@ export async function processPayment(
 ) {
 	if (!provider) throw Error("Billing provider unavailable");
 	const t = j.tenant_id,
-		scheduled = j.type === "billing.reconcile";
+		scheduled = j.type === "billing.reconcile" || j.type === "billing.refresh";
 	const event = scheduled
 		? null
 		: (
 				await db.query(
-					"SELECT provider_event_id,payload FROM crm.billing_events WHERE id=$1 AND provider=$2 AND tenant_id=$3 AND status='received'",
+					"SELECT provider_event_id,payload,resolved_reference FROM crm.billing_events WHERE id=$1 AND provider=$2 AND tenant_id=$3 AND status='received'",
 					[id, provider.name, t],
 				)
 			).rows[0];
@@ -117,7 +151,7 @@ export async function processPayment(
 						)
 					).rows[0]?.provider_subscription_id,
 			)
-		: event.payload.reference;
+		: event.resolved_reference;
 	if (!reference) return;
 	const snapshot = await provider.fetchSubscription(reference);
 	if (
@@ -186,7 +220,7 @@ export async function processPayment(
 				cancelled: "cancelling",
 				expired: "suspended",
 			}[snapshot.status];
-			const grace = Number(process.env.PAYMENT_GRACE_DAYS);
+			const grace = Number(process.env.PAYMENT_GRACE_DAYS ?? 7);
 			const overdue =
 				state === "past_due" &&
 				sub.status === "past_due" &&
@@ -206,7 +240,7 @@ export async function processPayment(
 				[t, scheduled ? "billing.reconciled" : "billing.updated", sub.id, j.id],
 			);
 		}
-		if (scheduled) {
+		if (j.type === "billing.reconcile") {
 			const hours = ["past_due", "trialing"].includes(snapshot.status) ? 1 : 24;
 			await enqueue(
 				c,

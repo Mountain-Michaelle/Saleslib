@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { startup } from "@saleslib/config";
+import { receive, stripeProvider } from "@saleslib/core/billing";
 import { feedback } from "@saleslib/core/daily";
 import { identity } from "@saleslib/core/identity";
 import {
@@ -75,6 +76,22 @@ for (const path of [
 ])
 	app.get(path, serveStatic({ path: `${root}/index.html` }));
 
+const payment = stripeProvider();
+app.post(
+	"/public/v1/webhooks/stripe",
+	bodyLimit({ maxSize: 262144 }),
+	async (c) => {
+		if (!payment || !process.env.STRIPE_WEBHOOK_SECRET)
+			return c.body(null, 503);
+		const status = await receive(
+			api,
+			payment,
+			await c.req.text(),
+			c.req.raw.headers,
+		);
+		return c.body(null, status as 204 | 400 | 503);
+	},
+);
 const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];
 app.post(
 	"/public/v1/webhooks/resend",

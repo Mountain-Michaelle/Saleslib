@@ -66,7 +66,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_constraint k ON k.conrelid=c.oid
  WHERE c.relnamespace='crm'::regnamespace AND k.contype='f'
- AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits'))
+ AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits'))
  AND NOT (k.confrelid='crm.tenants'::regclass AND pg_get_constraintdef(k.oid) IN ('FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id)','FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id) ON DELETE RESTRICT'))
  AND NOT (c.relname='sessions' AND pg_get_constraintdef(k.oid)='FOREIGN KEY (user_id, active_membership_id) REFERENCES crm.memberships(user_id, id)')
  AND (k.conkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')
@@ -74,7 +74,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR cardinality(k.conkey)<2 OR NOT k.convalidated))
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_index i ON i.indrelid=c.oid
- WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits')
+ WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits')
  AND NOT (c.relname='tenants' AND i.indisunique AND pg_get_indexdef(i.indexrelid,1,true)='lower(slug)' AND i.indisvalid)
  AND NOT (c.relname='outbox_events' AND i.indisvalid AND i.indnatts=2 AND pg_get_indexdef(i.indexrelid,1,true)='status' AND pg_get_indexdef(i.indexrelid,2,true)='available_at')
  AND NOT (c.relname='subscriptions' AND i.indisunique AND i.indisvalid AND i.indnatts=2
@@ -122,7 +122,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  (g.privilege_type='UPDATE' AND a.attname IN ('status','attempts','available_at','claimed_by','lease_until','last_error_kind','last_error_at','completed_at','dead_at'))))
  AND NOT (g.grantee='sales_api'::regrole AND NOT g.is_grantable AND (
  (g.privilege_type='UPDATE' AND ((c.relname='auth_tokens' AND a.attname='used_at') OR
- (c.relname='billing_events' AND a.attname IN ('tenant_id','status','attempts','processed_at')) OR
+ (c.relname='billing_events' AND a.attname IN ('resolved_reference','checkout_url','checkout_id','tenant_id','status','attempts','processed_at')) OR
  (c.relname='subscriptions' AND a.attname IN ('plan_id','status','provider','provider_subscription_id','provider_customer_id','current_period_start','current_period_end','cancel_at','cancelled_at','last_provider_event_at','last_provider_event_id','version','updated_at')) OR
  (c.relname='usage_counters' AND a.attname IN ('value','updated_at')) OR
  (c.relname='tenant_settings' AND a.attname IN ('timezone','locale','default_currency','labels','business_hours','updated_at','updated_by','version'))))
@@ -140,10 +140,10 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR (c.relname='contacts' AND a.attname IN ('tenant_id','id','owner_id','first_name','last_name','email','lifecycle_status','deleted_at'))
  OR (c.relname='teams' AND a.attname IN ('tenant_id','id','deleted_at'))
  OR (c.relname='team_members' AND a.attname IN ('tenant_id','team_id','membership_id')))))))
- AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[10]
+ AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[11]
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
- AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (
+ AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (
  NOT relrowsecurity OR NOT relforcerowsecurity
  OR NOT EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid AND contype='p'
  AND pg_get_constraintdef(k.oid)=CASE
