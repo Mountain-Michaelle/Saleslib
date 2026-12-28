@@ -67,6 +67,17 @@ test("Lead capture in Chromium, isolation, consent and abuse controls", {
 		executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
 	});
 	t.after(() => browser.close());
+	const stale = await browser.newPage();
+	await stale.route("**/api/v1/**", (route) =>
+		route.continue({
+			headers: { ...route.request().headers(), "x-client-version": "0.9.0" },
+		}),
+	);
+	await stale.goto(`${base}/sign-in`);
+	await stale
+		.getByRole("button", { name: "Reload to update" })
+		.waitFor({ timeout: 5000 });
+	await stale.close();
 	async function login(id: string) {
 		const context = await browser.newContext();
 		const page = await context.newPage();
@@ -113,8 +124,11 @@ test("Lead capture in Chromium, isolation, consent and abuse controls", {
 		.getByLabel("Consent statement")
 		.fill("Contact me about my enquiry.");
 	await page.getByText("Save form").click();
-	await page.getByText("Website embed").click();
-	const html = await page.locator("pre").innerText();
+	await page.getByText("Website embed", { exact: true }).click();
+	await page.locator("pre").waitFor();
+	const html = await page.locator("pre").textContent();
+	assert.ok(html?.startsWith("<form>"));
+	assert.ok(html);
 	const form = (await call("lead-forms")).data.items[0];
 	assert.ok(form.public_key);
 	assert.deepEqual((await outsider("lead-forms")).data.items, []);
@@ -211,4 +225,39 @@ test("Lead capture in Chromium, isolation, consent and abuse controls", {
 	for (let n = 0; n < 35 && status !== 429; n++)
 		status = (await submit(data)).status();
 	assert.equal(status, 429);
+	await page.getByText("Report a problem").click();
+	await page.getByLabel("What happened?").fill("Test issue from the sandbox");
+	await page.getByLabel(/Include my note/).check();
+	await page.getByText("Submit report").click();
+	await page.getByText(/Report saved/).waitFor();
+	assert.equal(
+		await tx(
+			owner,
+			a,
+			async (c) =>
+				(
+					await c.query(
+						"SELECT 1 FROM crm.problem_reports WHERE screen='lead-forms' AND note IS NOT NULL",
+					)
+				).rowCount,
+		),
+		1,
+	);
+	assert.equal(
+		await tx(
+			owner,
+			b,
+			async (c) =>
+				(await c.query("SELECT 1 FROM crm.problem_reports")).rowCount,
+		),
+		0,
+	);
+	await owner.query(
+		"UPDATE crm.login_limits SET attempts=300,expires_at=now()+interval '60 seconds' WHERE key=convert_to('tenant/api/'||$1::text,'UTF8')",
+		[a],
+	);
+	assert.equal((await peer("contacts")).status, 429);
+	assert.equal((await outsider("contacts")).status, 200);
+	await page.getByText("Service status").click();
+	await page.getByText("API and database checks passed.").waitFor();
 });

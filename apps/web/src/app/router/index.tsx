@@ -4,7 +4,10 @@ import { copy } from "../../shared/messages.ts";
 import { Appearance, Brand, Button } from "../../shared/ui/index.tsx";
 import { useApp } from "../contexts/app/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
-import { SignIn } from "../layouts/SignIn.tsx";
+
+const SignIn = lazy(() =>
+	import("../layouts/SignIn.tsx").then((m) => ({ default: m.SignIn })),
+);
 
 const Recovery = lazy(() => import("../layouts/Recovery.tsx"));
 const Signup = lazy(() => import("../layouts/Signup.tsx"));
@@ -44,7 +47,13 @@ function Screen({ login }: { login: boolean }) {
 			</Suspense>
 		);
 	if (!session)
-		return login ? <SignIn bar={bar} /> : <Navigate to="/sign-in" replace />;
+		return login ? (
+			<Suspense fallback={bar}>
+				<SignIn bar={bar} />
+			</Suspense>
+		) : (
+			<Navigate to="/sign-in" replace />
+		);
 	return login ? (
 		<Navigate to="/" replace />
 	) : (

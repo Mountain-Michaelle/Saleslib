@@ -1,0 +1,9 @@
+# Credential rotation
+
+Inventory consumers in Render, GitHub Actions and the provider before changing a key. Record key identifiers and timestamps only. For confirmed compromise, revoke exposed access immediately, isolate affected services and follow [incident response](incident.md).
+
+- PostgreSQL — drain pools, rotate the affected role in Neon, replace direct and pooled URLs for that role, restart consumers and run npm run db:check. Terminate stale connections and verify that old credentials fail. Keep admin and migration credentials out of runtime services.
+- R2 — provision separate bucket-scoped tokens for transfers and backups. Switch each consumer, verify a private upload, checksum and cleanup, then run an encrypted restore drill. Revoke old tokens. For age recipient changes retain the old private identity offline until its last archive expires. Test recovery with each required identity on an isolated host.
+- Resend and Stripe — rotate API credentials independently from webhook signing secrets. Coordinate the switch with the provider, check signatures with a test event, check deduplication, then reconcile events missed during rotation before revocation. Never disable signature checks.
+- Session signing — drain API and worker together, revoke sessions and invalidate outstanding signed links, replace the shared key in both services and test fresh login and rejection of previous tokens.
+- MFA encryption — replacing ENCRYPTION_KEY alone can lock out administrators. Require a tested re-encryption procedure, a protected old key and an isolated restore rehearsal first. Pause enrollment during migration. Verify all encrypted entries decrypt with the new key without logging plaintext, then test MFA and recovery. Keep historical keys protected for the backup retention window. Block routine rotation until the re-encryption tooling is available.

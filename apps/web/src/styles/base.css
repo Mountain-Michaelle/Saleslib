@@ -50,3 +50,17 @@ button:disabled {
 		animation: none;
 	}
 }
+.update-notice {
+	position: sticky;
+	top: 0;
+	z-index: 1000;
+	padding: 12px;
+	text-align: center;
+	background: var(--text);
+	color: var(--bg);
+}
+.update-notice button {
+	background: var(--bg);
+	color: var(--text);
+	margin-inline: 8px;
+}

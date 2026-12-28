@@ -1,7 +1,14 @@
 import { contactPage } from "@saleslib/contracts/v1/contacts";
 import { tasksPage } from "@saleslib/contracts/v1/tasks";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { lazy, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { ApiError, readAudit, request } from "../../shared/api-client/index.ts";
 import { copy } from "../../shared/messages.ts";
@@ -14,6 +21,7 @@ import { usePermission, useTenant } from "../contexts/tenant/index.tsx";
 import styles from "./identity.module.css";
 
 const Transfers = lazy(() => import("../../features/imports/index.tsx"));
+const Report = lazy(() => import("./Report.tsx"));
 const LeadForms = lazy(() => import("../../features/leads/index.tsx"));
 const Billing = lazy(() => import("../../features/billing/index.tsx"));
 const Alerts = lazy(() => import("../../features/notifications/index.tsx"));
@@ -264,6 +272,13 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						)}
 					</>
 				)}
+				<Suspense fallback={null}>
+					{session.reporting ? (
+						<Report tenant={session.tenant_id} />
+					) : (
+						<a href="/status">Service status</a>
+					)}
+				</Suspense>
 			</main>
 		</Editors>
 	);

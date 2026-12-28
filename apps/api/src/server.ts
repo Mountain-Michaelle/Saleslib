@@ -4,7 +4,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { startup } from "@saleslib/config";
 import { receive, stripeProvider } from "@saleslib/core/billing";
 import { feedback } from "@saleslib/core/daily";
-import { identity } from "@saleslib/core/identity";
+import { identity, TenantLimit } from "@saleslib/core/identity";
 import { capture } from "@saleslib/core/leads";
 import {
 	connect,
@@ -18,6 +18,7 @@ import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
+import { statusPage } from "./routes/status.ts";
 import { identityRoutes } from "./routes/v1/identity.ts";
 
 const config = startup("api", databaseOptions);
@@ -45,6 +46,8 @@ app.use(
 );
 app.route("/", health(check));
 const root = "apps/web/dist";
+app.route("/", statusPage(check));
+app.get("/status.css", serveStatic({ root }));
 app.get("/assets/*", serveStatic({ root }));
 app.get("/mark.svg", serveStatic({ root }));
 for (const path of [
@@ -145,8 +148,38 @@ app.post(
 		return ok ? c.body(null, 204) : c.body(null, 400);
 	},
 );
+app.use("/api/v1/*", async (c, next) => {
+	const version = c.req.header("X-Client-Version");
+	if (version && /^0[.]/.test(version)) {
+		c.header("Cache-Control", "no-store");
+		return c.json(
+			{
+				error: {
+					code: "client_outdated",
+					message: "Reload to update",
+					request_id: c.get("id"),
+				},
+			},
+			409,
+		);
+	}
+	await next();
+});
 app.route("/api/v1", identityRoutes(identity(api, worker), origins));
 app.onError((error, c) => {
+	if (error instanceof TenantLimit) {
+		c.header("Retry-After", "60");
+		return c.json(
+			{
+				error: {
+					code: "rate_limited",
+					message: "Workspace request limit reached. Retry in one minute.",
+					request_id: c.get("id"),
+				},
+			},
+			429,
+		);
+	}
 	logFailure(c.get("id"), error);
 	if (c.req.path.startsWith("/api/v1/"))
 		return c.json(

@@ -16,6 +16,7 @@ const dummy = hash(randomBytes(32), {
 	timeCost: 2,
 	parallelism: 1,
 });
+export class TenantLimit extends Error {}
 type RequestInfo = { requestId: string; ip: string };
 export async function consume(db: Database, key: string, limit: number) {
 	const { rows } = await db.query(
@@ -53,7 +54,7 @@ async function audit(
 }
 async function membership(c: TenantQuery, user: string) {
 	const { rows } = await c.query(
-		`SELECT m.user_id,m.tenant_id,m.id AS membership_id,m.role,t.name AS tenant_name,t.status AS tenant_status
+		`SELECT m.user_id,m.tenant_id,m.id AS membership_id,m.role,t.name AS tenant_name,t.status AS tenant_status, to_regclass('crm.problem_reports') IS NOT NULL AS reporting
  FROM crm.memberships m JOIN crm.tenants t USING(tenant_id)
  WHERE m.user_id=$1 AND m.status='active' AND (t.status='active' OR (t.status IN ('past_due','suspended','cancelling') AND EXISTS (SELECT FROM crm.subscriptions s WHERE s.tenant_id=t.tenant_id)))`,
 		[user],
@@ -145,15 +146,28 @@ export function identity(db: Database, worker: Database) {
 			| ((c: TenantQuery, who: ReturnType<typeof session.parse>) => Promise<T>),
 		info: RequestInfo,
 		cursor?: string,
+		charge = true,
 	) {
 		const key = digest(token);
 		const {
 			rows: [binding],
 		} = await db.query(
-			"SELECT tenant_id FROM crm.sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()",
+			charge && action !== "logout"
+				? `WITH binding AS (
+ SELECT tenant_id FROM crm.sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()
+), counted AS (
+ INSERT INTO crm.login_limits AS l(key,attempts,expires_at)
+ SELECT convert_to('tenant/api/'||tenant_id::text,'UTF8'),1,now()+interval '1 minute' FROM binding
+ ON CONFLICT(key) DO UPDATE SET
+ attempts=CASE WHEN l.expires_at<=now() THEN 1 ELSE least(l.attempts+1,301) END,
+ expires_at=CASE WHEN l.expires_at<=now() THEN excluded.expires_at ELSE l.expires_at END
+ RETURNING attempts
+) SELECT tenant_id,attempts FROM binding CROSS JOIN counted`
+				: "SELECT tenant_id FROM crm.sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()",
 			[key],
 		);
 		if (!binding) return null;
+		if (binding.attempts > 300) throw new TenantLimit();
 		return tx(db, binding.tenant_id, async (c) => {
 			const {
 				rows: [s],
@@ -222,7 +236,7 @@ export function identity(db: Database, worker: Database) {
 		});
 	}
 	async function confirm(token: string, password: string, info: RequestInfo) {
-		const result = await access(token, "session", info);
+		const result = await access(token, "session", info, undefined, false);
 		if (!result?.who || !(await consume(db, `export:${result.who.user_id}`, 5)))
 			return false;
 		const user = (

@@ -14,11 +14,13 @@ export function logRequest(
 	ms: number,
 	method: string,
 	route: string,
+	tenant: string | null = null,
 ) {
 	console.log(
 		JSON.stringify({
 			...release,
-			actor: "anonymous",
+			actor: tenant ? "member" : "anonymous",
+			tenant_id: tenant ?? undefined,
 			request_id: id,
 			status,
 			ms,

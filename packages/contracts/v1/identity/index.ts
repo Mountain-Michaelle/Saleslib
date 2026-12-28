@@ -19,6 +19,7 @@ export const session = z.strictObject({
 	membership_id: z.uuid(),
 	role: z.enum(["owner", "admin", "manager", "rep", "read_only"]),
 	tenant_name: z.string(),
+	reporting: z.optional(z.boolean()),
 	tenant_status: z.optional(
 		z.enum(["active", "past_due", "suspended", "cancelling"]),
 	),
@@ -56,4 +57,26 @@ export const resetRequest = z.strictObject({ email: credentials.shape.email });
 export const resetPassword = z.strictObject({
 	token: activation.shape.token,
 	password: activation.shape.password,
+});
+export const report = z.strictObject({
+	note: z.string().check(z.trim(), z.minLength(5), z.maxLength(1000)),
+	consent: z.literal(true),
+	request_id: z.optional(z.uuid()),
+	screen: z.enum([
+		"home",
+		"accounts",
+		"contacts",
+		"activities",
+		"tasks",
+		"deals",
+		"transfers",
+		"notifications",
+		"billing",
+		"pipelines",
+		"pipeline-stages",
+		"lead-sources",
+		"lead-forms",
+		"tags",
+		"tenant-settings",
+	]),
 });

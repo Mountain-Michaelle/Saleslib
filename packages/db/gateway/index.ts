@@ -103,26 +103,26 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND NOT EXISTS (
  SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
  WHERE c.relnamespace='crm'::regnamespace AND a.grantee<>c.relowner
- AND c.relname IN ('lead_forms','lead_submissions','mfa_credentials','mfa_backup_codes','auth_tokens','billing_events','email_suppressions','notification_preferences','notifications','files','import_jobs','import_rows','export_jobs','idempotency_keys','domain_events','outbox_events','plans','plan_entitlements','tags','contact_tags','account_tags','deal_tags','subscriptions','usage_counters','tenant_settings','teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events')
+ AND c.relname IN ('problem_reports','lead_forms','lead_submissions','mfa_credentials','mfa_backup_codes','auth_tokens','billing_events','email_suppressions','notification_preferences','notifications','files','import_jobs','import_rows','export_jobs','idempotency_keys','domain_events','outbox_events','plans','plan_entitlements','tags','contact_tags','account_tags','deal_tags','subscriptions','usage_counters','tenant_settings','teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events')
  AND NOT (a.grantee='sales_api'::regrole AND ((c.relname IN ('lead_forms','lead_submissions','notification_preferences','notifications','files','import_jobs','import_rows','export_jobs') AND a.privilege_type IN ('SELECT','INSERT','UPDATE'))
  OR (c.relname='usage_counters' AND a.privilege_type IN ('SELECT','INSERT'))
  OR (c.relname='outbox_events' AND a.privilege_type='SELECT')
  OR (c.relname IN ('domain_events','outbox_events') AND a.privilege_type IN ('INSERT'))
  OR (c.relname IN ('contacts') AND a.privilege_type IN ('INSERT','UPDATE'))
  OR (c.relname IN ('plans','plan_entitlements','subscriptions','currencies','tenant_settings') AND a.privilege_type IN ('SELECT'))
- OR (c.relname IN ('mfa_credentials','mfa_backup_codes','auth_tokens','billing_events','email_suppressions','deal_stage_history','record_assignment_history','contact_consent_events') AND a.privilege_type IN ('SELECT','INSERT'))
+ OR (c.relname IN ('problem_reports','mfa_credentials','mfa_backup_codes','auth_tokens','billing_events','email_suppressions','deal_stage_history','record_assignment_history','contact_consent_events') AND a.privilege_type IN ('SELECT','INSERT'))
  OR (c.relname IN ('account_tags','deal_tags','contact_tags') AND a.privilege_type IN ('SELECT','INSERT','DELETE'))
  OR (c.relname IN ('accounts','deals','tasks','activities','pipelines','tags','lead_sources','idempotency_keys') AND a.privilege_type IN ('SELECT','INSERT','UPDATE'))
  OR (c.relname IN ('pipeline_stages') AND a.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE')))))
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid CROSS JOIN LATERAL aclexplode(a.attacl) g
  WHERE c.relnamespace='crm'::regnamespace AND g.grantee<>c.relowner
- AND c.relname IN ('lead_forms','lead_submissions','mfa_credentials','mfa_backup_codes','auth_tokens','billing_events','email_suppressions','notification_preferences','notifications','files','import_jobs','import_rows','export_jobs','idempotency_keys','domain_events','outbox_events','plans','plan_entitlements','tags','contact_tags','account_tags','deal_tags','subscriptions','usage_counters','tenant_settings','teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events')
+ AND c.relname IN ('problem_reports','lead_forms','lead_submissions','mfa_credentials','mfa_backup_codes','auth_tokens','billing_events','email_suppressions','notification_preferences','notifications','files','import_jobs','import_rows','export_jobs','idempotency_keys','domain_events','outbox_events','plans','plan_entitlements','tags','contact_tags','account_tags','deal_tags','subscriptions','usage_counters','tenant_settings','teams','team_members','invitations','currencies','lead_sources','accounts','contacts','pipelines','pipeline_stages','deals','tasks','activities','record_assignment_history','deal_stage_history','contact_consent_events')
  AND NOT (g.grantee='sales_worker'::regrole AND c.relname='outbox_events' AND NOT g.is_grantable AND
  ((g.privilege_type='SELECT' AND a.attname IN ('tenant_id','id','type','schema_version','status','attempts','max_attempts','available_at','claimed_by','lease_until','last_error_kind','last_error_at','dedupe_key','created_at','completed_at','dead_at')) OR
  (g.privilege_type='UPDATE' AND a.attname IN ('status','attempts','available_at','claimed_by','lease_until','last_error_kind','last_error_at','completed_at','dead_at'))))
  AND NOT (g.grantee='sales_api'::regrole AND NOT g.is_grantable AND (
- (g.privilege_type='UPDATE' AND ((c.relname='mfa_credentials' AND a.attname IN ('verified_at','revoked_at','last_step')) OR (c.relname='mfa_backup_codes' AND a.attname='used_at') OR (c.relname='auth_tokens' AND a.attname='used_at') OR
+ (g.privilege_type='UPDATE' AND ((c.relname='problem_reports' AND a.attname='note') OR (c.relname='mfa_credentials' AND a.attname IN ('verified_at','revoked_at','last_step')) OR (c.relname='mfa_backup_codes' AND a.attname='used_at') OR (c.relname='auth_tokens' AND a.attname='used_at') OR
  (c.relname='billing_events' AND a.attname IN ('resolved_reference','checkout_url','checkout_id','tenant_id','status','attempts','processed_at')) OR
  (c.relname='subscriptions' AND a.attname IN ('plan_id','status','provider','provider_subscription_id','provider_customer_id','current_period_start','current_period_end','cancel_at','cancelled_at','last_provider_event_at','last_provider_event_id','version','updated_at')) OR
  (c.relname='usage_counters' AND a.attname IN ('value','updated_at')) OR
@@ -141,7 +141,8 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR (c.relname='contacts' AND a.attname IN ('tenant_id','id','owner_id','first_name','last_name','email','lifecycle_status','deleted_at'))
  OR (c.relname='teams' AND a.attname IN ('tenant_id','id','deleted_at'))
  OR (c.relname='team_members' AND a.attname IN ('tenant_id','team_id','membership_id')))))))
- AND (SELECT array_agg(version) FROM crm.schema_version)=ARRAY[13]
+ AND (SELECT array_agg(version) FROM crm.schema_version)=
+ CASE WHEN to_regclass('crm.problem_reports') IS NULL THEN ARRAY[13] ELSE ARRAY[14] END
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
  AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('mfa_credentials','mfa_backup_codes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (

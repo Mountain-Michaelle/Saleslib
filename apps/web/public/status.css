@@ -1,0 +1,67 @@
+:root {
+	color-scheme: light dark;
+	--paper: #fff;
+	--text: #151515;
+	--line: #d6d6d6;
+	--pink: #ac004c;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--paper: #080808;
+		--text: #fafafa;
+		--line: #404040;
+		--pink: #ff85bd;
+	}
+}
+body {
+	background: var(--paper);
+	color: var(--text);
+	font:
+		16px / 1.55 system-ui,
+		sans-serif;
+	margin: 0;
+}
+main {
+	max-width: 42rem;
+	margin: auto;
+	padding: 2rem 1.25rem;
+}
+header,
+dl div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+header {
+	margin-bottom: 4rem;
+}
+strong {
+	font-size: 1.3rem;
+	letter-spacing: -0.05em;
+}
+h1 {
+	letter-spacing: -0.05em;
+	font-size: 2.5rem;
+	line-height: 1.1;
+}
+dl {
+	border: 1px solid var(--line);
+	border-radius: 1rem;
+	margin: 2rem 0;
+}
+dl div {
+	padding: 1.2rem;
+}
+dl div + div {
+	border-top: 1px solid var(--line);
+}
+dd {
+	font-weight: 600;
+	margin: 0;
+}
+a {
+	color: var(--pink);
+	font-weight: 600;
+	text-underline-offset: 4px;
+}

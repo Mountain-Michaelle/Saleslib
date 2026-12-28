@@ -7,6 +7,7 @@ import {
 	session,
 } from "@saleslib/contracts/v1/identity";
 
+import manifest from "../../../package.json" with { type: "json" };
 export class ApiError extends Error {
 	readonly status: number;
 	readonly requestId: string;
@@ -26,8 +27,11 @@ export async function request(
 	init: RequestInit,
 	expectedTenant?: string,
 ) {
+	const headers = new Headers(init.headers);
+	headers.set("X-Client-Version", manifest.version);
 	const response = await fetch(`/api/v1/${path}`, {
 		...init,
+		headers,
 		credentials: "same-origin",
 		cache: "no-store",
 		redirect: "error",
@@ -40,7 +44,21 @@ export async function request(
 	)
 		throw Error("tenant_mismatch");
 	const data = response.status === 204 ? null : await response.json();
-	if (!response.ok) throw new ApiError(response, data);
+	if (!response.ok) {
+		const error = new ApiError(response, data);
+		if (error.message === "client_outdated")
+			window.dispatchEvent(new Event("saleslib:update"));
+		if (expectedTenant && path !== "reports" && response.status !== 401)
+			window.dispatchEvent(
+				new CustomEvent("saleslib:failure", {
+					detail: {
+						request_id: error.requestId,
+						screen: location.pathname.split("/")[1] || "home",
+					},
+				}),
+			);
+		throw error;
+	}
 	return { tenant, data };
 }
 export class FactorStep extends Error {

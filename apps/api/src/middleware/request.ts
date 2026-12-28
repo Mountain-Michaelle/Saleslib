@@ -15,6 +15,7 @@ export const request = createMiddleware<{ Variables: { id: string } }>(
 			performance.now() - start,
 			c.req.method,
 			routePath(c),
+			c.res.headers.get("X-Tenant-Id"),
 		);
 	},
 );

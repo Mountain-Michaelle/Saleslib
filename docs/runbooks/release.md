@@ -1,0 +1,8 @@
+# Deployment and rollback
+
+1. Record the commit and release version from /health, current schema, active worker revision, queue depth, backup timestamp and last successful restore drill. Preserve the API, worker and hashed web assets for at least 14 days. Stop if a restored staging copy cannot run the proposed release with both schemas.
+2. Build once. Run the full gate including both database majors, the pooled isolation matrix and Chromium. Deploy the same artifact to staging and verify /ready, role checks, login with MFA, one tenant read and an idempotent job. Promote only the tested digest. Keep static assets available for older tabs.
+3. For schema 14, deploy the compatibility build on schema 13 to both services first. Check readiness and absence of the report control. Apply migration 0014 once through the migration role. Refresh the session, submit a disposable report and verify isolation and audit. Watch latency, errors and job retries. Pause rollout on any readiness failure.
+4. Before migration, revert both services to the recorded schema 13 build if necessary. After expansion, roll back only to a tested build accepting 14. The original schema 13 binary rejects 14. If no compatible fallback exists, isolate traffic, pause job consumption and patch forward. Never decrement schema_version or drop reports. Repeat step 2 smoke checks and reconcile pending jobs before reopening traffic.
+
+Keep /api/v1 additive. Publish a new major path and a dated retirement notice before breaking an existing contract. Browser builds send X-Client-Version. Test the reload prompt with a stale tab before increasing the minimum. Check current and previous job payload fixtures before changing producers.
