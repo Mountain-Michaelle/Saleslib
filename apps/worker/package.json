@@ -7,6 +7,7 @@
 		"start": "node src/server.ts"
 	},
 	"dependencies": {
+		"@saleslib/config": "1.0.0",
 		"@saleslib/core": "1.0.0",
 		"@saleslib/db": "1.0.0"
 	}

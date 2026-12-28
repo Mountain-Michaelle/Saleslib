@@ -171,3 +171,23 @@ export type Database = Pool;
 export type TenantQuery = Parameters<
 	Parameters<typeof withTenantTransaction>[2]
 >[0];
+
+export { databaseOptions };
+export async function verifyStartup(api: Database, worker: Database) {
+	const results = await Promise.allSettled([
+		verify(api, "sales_api"),
+		verify(worker, "sales_worker"),
+	]);
+	for (const [i, r] of results.entries()) {
+		if (r.status === "fulfilled") continue;
+		const key = i === 0 ? "API_URL" : "WORKER_URL";
+		const hint =
+			r.reason?.code === "28P01"
+				? "Authentication failed. Check the role and password."
+				: r.reason?.message === "Unsafe database configuration"
+					? "Check the database role, grants, tenant policies and schema migrations."
+					: "Check the PostgreSQL hostname, network, TLS, database and credentials.";
+		console.error(`Startup database check failed for ${key}. ${hint}`);
+	}
+	if (results.some((r) => r.status === "rejected")) process.exit(1);
+}

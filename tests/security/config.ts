@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { readConfig } from "@saleslib/config";
 import { databaseOptions } from "../../packages/db/gateway/connection.ts";
@@ -47,10 +48,11 @@ test("staging requires distinct keys, HTTPS origins, release and provider config
 		ALLOWED_ORIGINS: "https://example.org",
 		EMAIL_FROM: "app@example.org",
 		EMAIL_API_KEY: "test",
-		R2_ENDPOINT: "https://example.org",
-		R2_BUCKET: "test",
-		R2_ACCESS_KEY_ID: "test",
-		R2_SECRET_ACCESS_KEY: "test",
+		CRM_R2_ENDPOINT:
+			"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+		CRM_R2_BUCKET: "test",
+		CRM_R2_ACCESS_KEY_ID: "test",
+		CRM_R2_SECRET_ACCESS_KEY: "test",
 		BUILD_SHA: "a".repeat(40),
 	};
 	assert.equal(readConfig(complete).PORT, 3000);
@@ -58,4 +60,80 @@ test("staging requires distinct keys, HTTPS origins, release and provider config
 	assert.throws(() =>
 		readConfig({ ...complete, SESSION_KEY: complete.ENCRYPTION_KEY }),
 	);
+});
+test("Render uses its assigned port and commit, keeping development on loopback", () => {
+	const values = {
+		APP_ENV: "staging",
+		PORT: "10000",
+		RENDER_GIT_COMMIT: "c".repeat(40),
+		SESSION_KEY: "a".repeat(64),
+		ENCRYPTION_KEY: "b".repeat(64),
+		ALLOWED_ORIGINS: "https://saleslib.onrender.com",
+		CRM_R2_ENDPOINT:
+			"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+		CRM_R2_BUCKET: "saleslib-crm",
+		CRM_R2_ACCESS_KEY_ID: "example",
+		CRM_R2_SECRET_ACCESS_KEY: "example",
+		EMAIL_FROM: "app@example.org",
+		RESEND_API_KEY: "example",
+	};
+	assert.equal(readConfig(values).hostname, "0.0.0.0");
+	assert.equal(
+		readConfig({ APP_ENV: "test", PORT: "0" }).hostname,
+		"127.0.0.1",
+	);
+	assert.throws(() => readConfig({ ...values, PORT: "0" }), /PORT invalid/);
+	assert.throws(
+		() => readConfig({ ...values, ENCRYPTION_KEY: "A".repeat(64) }),
+		/different from SESSION_KEY/,
+	);
+});
+test("API and worker startup report all actionable issues and redact credentials", () => {
+	for (const service of ["api", "worker"]) {
+		const result = spawnSync(
+			process.execPath,
+			[`apps/${service}/src/server.ts`],
+			{
+				encoding: "utf8",
+				timeout: 10000,
+				env: {
+					APP_ENV: "staging",
+					PORT: "bad",
+					SESSION_KEY: "private-canary",
+					API_URL:
+						"postgres://user:private-canary@example.org/db?sslmode=disable",
+					EMAIL_PROVIDER: "resend",
+					EMAIL_FROM: "private-canary",
+					DB_POOL_MAX: "0",
+					CRM_R2_ENDPOINT: "private-canary",
+					ALLOWED_ORIGINS: "https://private-canary/path",
+				},
+			},
+		);
+		assert.equal(result.status, 1, result.stderr);
+		for (const issue of [
+			"API_URL invalid",
+			"WORKER_URL missing",
+			"DB_POOL_MAX invalid",
+			"CRM_R2_ENDPOINT invalid",
+			"CRM_R2_BUCKET missing",
+			"EMAIL_FROM invalid",
+			"EMAIL_API_KEY missing",
+		])
+			assert.ok(result.stderr.includes(issue), result.stderr);
+		if (service === "api")
+			for (const issue of [
+				"PORT invalid",
+				"SESSION_KEY invalid",
+				"ENCRYPTION_KEY missing",
+				"BUILD_SHA missing",
+				"ALLOWED_ORIGINS invalid",
+			])
+				assert.ok(result.stderr.includes(issue), result.stderr);
+		else assert.doesNotMatch(result.stderr, /PORT|SESSION_KEY|ALLOWED_ORIGINS/);
+		assert.doesNotMatch(
+			result.stdout + result.stderr,
+			/private-canary|file:\/\/|postgres:\/\//,
+		);
+	}
 });

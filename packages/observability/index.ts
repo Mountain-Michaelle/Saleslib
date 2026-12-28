@@ -1,6 +1,9 @@
 import manifest from "./package.json" with { type: "json" };
 
-const sha = process.env.BUILD_SHA ?? process.env.GITHUB_SHA;
+const sha =
+	process.env.BUILD_SHA ??
+	process.env.RENDER_GIT_COMMIT ??
+	process.env.GITHUB_SHA;
 export const release = {
 	version: manifest.version,
 	commit: sha && /^[0-9a-f]{40}$/i.test(sha) ? sha : "development",

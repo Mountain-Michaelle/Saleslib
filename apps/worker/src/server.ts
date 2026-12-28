@@ -1,8 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { startup } from "@saleslib/config";
 import { tick } from "@saleslib/core/daily";
-import { connect, verify } from "@saleslib/db/gateway";
+import { connect, databaseOptions, verifyStartup } from "@saleslib/db/gateway";
 import { provider } from "./handlers/email.ts";
 
+startup("worker", databaseOptions);
 const send = provider(process.env);
 const api = connect(process.env.API_URL),
 	worker = connect(process.env.WORKER_URL);
@@ -23,7 +25,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
 		stopping = true;
 	});
 try {
-	await Promise.all([verify(api, "sales_api"), verify(worker, "sales_worker")]);
+	await verifyStartup(api, worker);
 	while (!stopping) {
 		try {
 			if (Date.now() >= nextReport) {

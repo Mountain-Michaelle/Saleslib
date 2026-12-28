@@ -1,9 +1,14 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { readConfig } from "@saleslib/config";
+import { startup } from "@saleslib/config";
 import { feedback } from "@saleslib/core/daily";
 import { identity } from "@saleslib/core/identity";
-import { connect, verify } from "@saleslib/db/gateway";
+import {
+	connect,
+	databaseOptions,
+	verify,
+	verifyStartup,
+} from "@saleslib/db/gateway";
 import { logFailure } from "@saleslib/observability";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -12,12 +17,12 @@ import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
 import { identityRoutes } from "./routes/v1/identity.ts";
 
-const config = readConfig(process.env);
+const config = startup("api", databaseOptions);
 const api = connect(process.env.API_URL);
 const worker = connect(process.env.WORKER_URL);
 const check = () =>
 	Promise.all([verify(api, "sales_api"), verify(worker, "sales_worker")]);
-await check();
+await verifyStartup(api, worker);
 const app = new Hono<{ Variables: { id: string } }>();
 app.use(request);
 app.use(
@@ -100,7 +105,7 @@ app.onError((error, c) => {
 	return c.json({ status: "unavailable" }, 503);
 });
 const server = serve(
-	{ fetch: app.fetch, hostname: "127.0.0.1", port: config.PORT },
+	{ fetch: app.fetch, hostname: config.hostname, port: config.PORT },
 	({ port }) => {
 		if (!origins.length && config.APP_ENV !== "staging")
 			origins.push(`http://127.0.0.1:${port}`);
