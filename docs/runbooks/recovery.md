@@ -13,3 +13,12 @@ The Guardrails workflow tests local restore from encrypted archives and a named 
 Track hosted PITR, independent alerting, offsite drills and the runtime proof separately. These remain open.
 
 For a controlled drill run Encrypted staging backup on main with restore_drill selected. This creates a separate object under saleslib/drills encrypted for the configured recipient and an extra one-run identity. The runner compares the download, decrypts it, restores crm into an isolated PostgreSQL instance and checks schema access. The temporary identity is removed on exit. Normal runs use only the configured recipient. Repeat with the offline identity under operator control to verify key custody.
+
+## Required before reopening a restored database
+
+Keep the restored environment isolated with outbound delivery and job consumers stopped. Record the recovery point and restore duration. A successful archive drill alone does not authorize reopening.
+
+1. Obtain the independent deletion ledger and current legal holds outside the restored database. Verify continuity through cutover and reconcile any in-flight purges. Record ledger checkpoints and counts without personal content. If completeness cannot be established, keep recovery isolated.
+2. Re-apply the ledger by tenant, entity type and ID using the approved idempotent purge process. Reconcile file deletions separately. Escalate hold conflicts to the privacy lead. Never restore expired access links, replay old provider deliveries or remove held evidence.
+3. Verify deleted items remain absent from reads, searches, exports and object storage. Repeat replay and confirm no additional changes. Verify unaffected tenants, current authorization, billing state and job deduplication. Require independent review before enabling traffic and consumers.
+4. Until an independent ledger and replay tooling are operational, block automated permanent purges and any customer cutover that depends on replay. Backup expiry follows the configured retention schedule separately.
