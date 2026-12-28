@@ -5,7 +5,7 @@ import type { Principal } from "../authz/index.ts";
 import { destination } from "./assignment.ts";
 
 export class Rejection extends Error {
-	status: 400 | 403 | 404 | 409 | 422;
+	status: 400 | 403 | 404 | 409 | 422 | 429;
 	constructor(status: Rejection["status"], code: string) {
 		super(code);
 		this.status = status;
@@ -81,7 +81,7 @@ export async function events(
  SELECT $2,event_id,$4,$5,id,v,owner,team,$3,$6 FROM changes
  )
  INSERT INTO crm.outbox_events(tenant_id,type,max_attempts,payload)
- SELECT $2,$4,5,jsonb_build_object('event_id',event_id,'entity_id',id,'entity_version',v) FROM changes`,
+ SELECT $2,$4,5,jsonb_build_object('event_id',event_id,'entity_id',id,'entity_version',v,'recipient',owner) FROM changes`,
 		[JSON.stringify(rows), t, m, type, entity, requestId],
 	);
 }

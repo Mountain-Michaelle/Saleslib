@@ -6,6 +6,7 @@ import {
 	type ReactNode,
 	Suspense,
 	useContext,
+	useEffect,
 	useState,
 } from "react";
 import { Link, useNavigate } from "react-router";
@@ -34,6 +35,11 @@ export function Editors({
 		undo?: Editor;
 		deal?: string;
 	}>();
+	useEffect(() => {
+		if (!notice || notice.undo || notice.deal) return;
+		const timer = setTimeout(() => notify(undefined), 3500);
+		return () => clearTimeout(timer);
+	}, [notice]);
 	const queries = useQueryClient(),
 		navigate = useNavigate();
 	function close() {

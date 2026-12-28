@@ -6,6 +6,7 @@ import {
 	resources,
 	uuid,
 } from "@saleslib/contracts/v1/crm";
+import { download, maxBytes } from "@saleslib/contracts/v1/daily";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
 import {
 	type Collection,
@@ -19,6 +20,18 @@ import {
 	referenceNames,
 	samples,
 } from "@saleslib/core/crm";
+import {
+	accessFile,
+	checksum,
+	csvLine,
+	inbox,
+	initiate,
+	jobs,
+	object,
+	preference,
+	transition,
+	validationReport,
+} from "@saleslib/core/daily";
 import type { identity } from "@saleslib/core/identity";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -58,11 +71,14 @@ export function identityRoutes(
 	origins: string[],
 ) {
 	const app = new Hono<Env>();
-	app.use(
+	app.use((c, next) =>
 		bodyLimit({
-			maxSize: 4096,
+			maxSize:
+				c.req.method === "PUT" && c.req.path.endsWith("/upload")
+					? maxBytes
+					: 4096,
 			onError: (c) => deny(c, 400, "invalid_request"),
-		}),
+		})(c, next),
 	);
 	app.use(async (c, next) => {
 		if (
@@ -72,6 +88,11 @@ export function identityRoutes(
 					c.req.path,
 				)
 					? !["limit", "cursor"].includes(k) &&
+						!(
+							k === "q" &&
+							/\/(accounts|contacts|deals|tasks|activities)$/.test(c.req.path)
+						) &&
+						!(k === "status" && /\/(tasks|activities)$/.test(c.req.path)) &&
 						!(k === "overdue" && c.req.path.endsWith("/tasks")) &&
 						!(k === "pipeline_id" && c.req.path.endsWith("/deals")) &&
 						!(k === "lifecycle_status" && c.req.path.endsWith("/contacts"))
@@ -142,6 +163,21 @@ export function identityRoutes(
 			return deny(c, 400, "invalid_request");
 		if (params.has("overdue") && params.getAll("overdue").join() !== "true")
 			return deny(c, 400, "invalid_request");
+		const q = params.get("q") ?? "",
+			state = params.get("status");
+		if (
+			q.length > 120 ||
+			q.includes("\0") ||
+			params.getAll("q").length > 1 ||
+			params.getAll("status").length > 1 ||
+			(state !== null &&
+				!(
+					action === "tasks"
+						? ["open", "done", "cancelled"]
+						: ["completed", "planned", "cancelled"]
+				).includes(state))
+		)
+			return deny(c, 400, "invalid_request");
 		const raw = params.get("limit") ?? "50";
 		if (
 			params.getAll("cursor").length > 1 ||
@@ -165,6 +201,8 @@ export function identityRoutes(
 									status,
 									pipeline,
 									params.has("overdue"),
+									q.trim(),
+									state,
 								)
 						: action,
 					info(c),
@@ -247,6 +285,105 @@ export function identityRoutes(
 			throw error;
 		}
 	}
+	app.get("/notifications", (c) => crm(c, inbox));
+	app.post("/notifications/preferences", (c) => crm(c, preference));
+	app.post("/notifications/:id/read", (c) =>
+		crm(c, (ctx, key, body) => preference(ctx, key, body, c.req.param("id"))),
+	);
+	app.get("/transfers", (c) => crm(c, jobs));
+	app.post("/imports", (c) =>
+		crm(c, (ctx, key, body) => initiate(ctx, key, body, false)),
+	);
+	app.post("/exports", async (c) => {
+		const data = download.safeParse(await c.req.json().catch(() => null));
+		if (!data.success) return deny(c, 422, "invalid_fields");
+		if (
+			!(await service.confirm(
+				getCookie(c, cookie) ?? "",
+				data.data.password,
+				info(c),
+			))
+		)
+			return deny(c, 403, "password_required");
+		return crm(c, (ctx, key, body) => initiate(ctx, key, body, true));
+	});
+	for (const action of ["validate", "apply", "cancel"])
+		app.post(`/imports/:id/${action}`, (c) =>
+			crm(c, (ctx, key, body) =>
+				transition(ctx, key, c.req.param("id"), action, body),
+			),
+		);
+	async function file(c: C, mode: string) {
+		const id = c.req.param("id");
+		if (!uuid.safeParse(id).success || !id)
+			return deny(c, 400, "invalid_request");
+		try {
+			const result = await service.access(
+				getCookie(c, cookie) ?? "",
+				async (db, who) =>
+					accessFile(await context(db, who, c.get("id")), id, mode),
+				info(c),
+			);
+			if (!result?.page || !("object_key" in result.page))
+				return deny(c, 401, "session_required");
+			const f = result.page;
+			c.header("X-Tenant-Id", result.who.tenant_id);
+			if (mode === "upload") {
+				const bytes = Buffer.from(await c.req.arrayBuffer());
+				if (
+					bytes.length !== Number(f.size_bytes) ||
+					checksum(bytes) !== f.checksum_sha256
+				)
+					return deny(c, 422, "checksum_mismatch");
+				await object("PUT", f.object_key, maxBytes, bytes);
+				return c.json({ stored: true });
+			}
+			const bytes = await object("GET", f.object_key, maxBytes);
+			if (checksum(bytes) !== f.checksum_sha256)
+				return deny(c, 503, "storage_unavailable");
+			return c.body(new Uint8Array(bytes), 200, {
+				"Content-Type": "text/csv;charset=utf-8",
+				"Content-Disposition": `attachment; filename="${mode}.csv"`,
+				"Cache-Control": "private, no-store",
+			});
+		} catch (e) {
+			if (e instanceof Rejection) return deny(c, e.status, e.message);
+			return deny(c, 503, "storage_unavailable");
+		}
+	}
+	app.put("/imports/:id/upload", (c) => file(c, "upload"));
+	app.get("/imports/:id/review", async (c) => {
+		const id = c.req.param("id");
+		if (!uuid.safeParse(id).success) return deny(c, 400, "invalid_request");
+		try {
+			const response = await service.access(
+				getCookie(c, cookie) ?? "",
+				async (db, who) =>
+					validationReport(await context(db, who, c.get("id")), id),
+				info(c),
+			);
+			if (!Array.isArray(response?.page))
+				return deny(c, 401, "session_required");
+			c.header("X-Tenant-Id", response.who.tenant_id);
+			return c.body(
+				csvLine(["Row", "Reason"]) +
+					response.page
+						.map((r) => csvLine([r.row_number, r.error_code]))
+						.join(""),
+				200,
+				{
+					"Content-Type": "text/csv;charset=utf-8",
+					"Content-Disposition": 'attachment; filename="validation.csv"',
+					"Cache-Control": "private, no-store",
+				},
+			);
+		} catch (e) {
+			if (e instanceof Rejection) return deny(c, e.status, e.message);
+			throw e;
+		}
+	});
+	app.get("/imports/:id/report", (c) => file(c, "report"));
+	app.get("/exports/:id/download", (c) => file(c, "download"));
 	for (const name of referenceNames) {
 		app.get(`/${name}`, (c) => {
 			const params = new URL(c.req.url).searchParams;

@@ -3,8 +3,8 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-
 import { copy } from "../../../shared/messages.ts";
+import { Search } from "../../../shared/records/Search.tsx";
 import { Button, Select } from "../../../shared/ui/index.tsx";
 import { listOptions, type Scope } from "../api/index.ts";
 import { Detail } from "../components/Detail.tsx";
@@ -28,6 +28,7 @@ export default function List(scope: Scope) {
 	return (
 		<Page
 			scope={scope}
+			q={parsed.data.q}
 			cursor={parsed.data.cursor}
 			status={parsed.data.lifecycle_status}
 			id={id}
@@ -36,11 +37,13 @@ export default function List(scope: Scope) {
 }
 function Page({
 	scope,
+	q,
 	cursor,
 	status,
 	id,
 }: {
 	scope: Scope;
+	q?: string;
 	cursor?: string;
 	status?: string;
 	id?: string;
@@ -50,6 +53,7 @@ function Page({
 	const previous = location.state?.previous as string[] | undefined;
 	function go(to?: string, history?: string[], filter = status) {
 		const params = new URLSearchParams();
+		if (q) params.set("q", q);
 		if (to) params.set("cursor", to);
 		if (filter) params.set("lifecycle_status", filter);
 		navigate(
@@ -57,7 +61,7 @@ function Page({
 			{ state: { previous: history } },
 		);
 	}
-	const result = useInfiniteQuery(listOptions(scope, cursor, status));
+	const result = useInfiniteQuery(listOptions(scope, cursor, status, q));
 	const stale =
 		result.isRefetchError && result.data && result.error instanceof TypeError;
 	const rows = result.data?.pages[0].items ?? [];
@@ -73,6 +77,7 @@ function Page({
 		<section>
 			<div className="flex flex-wrap items-center justify-between gap-3 mb-4">
 				<h2 className="text-xl font-semibold">{copy.contacts}</h2>
+				<Search label="Search contacts" />
 				<Select
 					className={styles.filter}
 					label={copy.status}
@@ -97,7 +102,9 @@ function Page({
 			) : result.isPending ? (
 				<p role="status">{copy.loadingContacts}</p>
 			) : rows.length === 0 ? (
-				<p>{copy.noContacts}</p>
+				<p role="status">
+					{q ? "No contacts match your search." : copy.noContacts}
+				</p>
 			) : (
 				<section
 					className={styles.window}

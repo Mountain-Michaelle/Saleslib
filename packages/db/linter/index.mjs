@@ -1,6 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 const specialKeys = new Map([
+	[
+		"crm.notification_preferences",
+		"tenant_id,membership_id,channel,event_type",
+	],
+	["crm.import_rows", "tenant_id,import_job_id,row_number"],
 	["crm.domain_events", "tenant_id,event_id"],
 	["crm.idempotency_keys", "tenant_id,scope_kind,scope_id,endpoint,key"],
 	["crm.contact_tags", "tenant_id,tag_id,contact_id"],

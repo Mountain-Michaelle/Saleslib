@@ -192,6 +192,18 @@ export function identity(db: Database) {
 			return { who };
 		});
 	}
-	return { login, access };
+	async function confirm(token: string, password: string, info: RequestInfo) {
+		const result = await access(token, "session", info);
+		if (!result?.who || !(await consume(db, `export:${result.who.user_id}`, 5)))
+			return false;
+		const user = (
+			await db.query(
+				"SELECT password_hash FROM crm.users WHERE id=$1 AND status='active'",
+				[result.who.user_id],
+			)
+		).rows[0];
+		return !!user && (await verify(user.password_hash, password));
+	}
+	return { login, access, confirm };
 }
 class InactiveMembership extends Error {}

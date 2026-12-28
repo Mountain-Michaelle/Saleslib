@@ -7,13 +7,14 @@ export const listOptions = (
 	{ user, tenant, role }: Scope,
 	cursor?: string,
 	status?: string,
+	q?: string,
 ) =>
 	infiniteQueryOptions({
 		...listPolicy,
 		initialPageParam: cursor,
-		queryKey: contactsKey(user, tenant, role, cursor, status),
+		queryKey: contactsKey(user, tenant, role, cursor, status, q),
 		queryFn: ({ signal, pageParam }) =>
-			readContacts(tenant, pageParam, signal, status),
+			readContacts(tenant, pageParam, signal, status, q),
 		getNextPageParam: (last) => last.next_cursor ?? undefined,
 	});
 export const detailOptions = ({ user, tenant, role }: Scope, id: string) =>

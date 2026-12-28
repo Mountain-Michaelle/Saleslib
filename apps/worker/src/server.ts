@@ -1,0 +1,41 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { tick } from "@saleslib/core/daily";
+import { connect, verify } from "@saleslib/db/gateway";
+import { provider } from "./handlers/email.ts";
+
+const send = provider(process.env);
+const api = connect(process.env.API_URL),
+	worker = connect(process.env.WORKER_URL);
+let stopping = false;
+let nextReport = 0;
+async function report() {
+	const {
+		rows: [metrics],
+	} = await worker.query(`SELECT count(*) FILTER(WHERE status='dead') AS dead,
+count(*) FILTER(WHERE status='failed') AS retrying,
+count(*) FILTER(WHERE status IN ('pending','failed') AND available_at<=now()) AS ready,
+coalesce(extract(epoch FROM now()-min(available_at) FILTER(WHERE status IN ('pending','failed') AND available_at<=now())),0)::int AS oldest_seconds
+FROM crm.outbox_events WHERE status IN ('pending','failed','dead')`);
+	console.log(JSON.stringify({ queue: metrics }));
+}
+for (const signal of ["SIGINT", "SIGTERM"])
+	process.on(signal, () => {
+		stopping = true;
+	});
+try {
+	await Promise.all([verify(api, "sales_api"), verify(worker, "sales_worker")]);
+	while (!stopping) {
+		try {
+			if (Date.now() >= nextReport) {
+				nextReport = Date.now() + 60000;
+				await report();
+			}
+			if (!(await tick(worker, api, send))) await delay(1000);
+		} catch {
+			console.error("Queue connection unavailable");
+			await delay(5000);
+		}
+	}
+} finally {
+	await Promise.all([api.end(), worker.end()]);
+}

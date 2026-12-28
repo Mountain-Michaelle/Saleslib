@@ -13,6 +13,8 @@ import { useAuth } from "../contexts/auth/index.tsx";
 import { usePermission, useTenant } from "../contexts/tenant/index.tsx";
 import styles from "./identity.module.css";
 
+const Transfers = lazy(() => import("../../features/imports/index.tsx"));
+const Alerts = lazy(() => import("../../features/notifications/index.tsx"));
 const Records = lazy(() => import("./Records.tsx"));
 function Inbox({ tasks = false }: { tasks?: boolean }) {
 	const session = useTenant();
@@ -202,6 +204,10 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						["/deals", "Deals"],
 						["/tasks", "Tasks"],
 						["/activities", "Activities"],
+						["/notifications", "Notifications"],
+						...(["owner", "admin", "manager"].includes(session.role)
+							? [["/transfers", "Transfers"]]
+							: []),
 						["/pipelines", "Settings"],
 					].map(([url, label]) => (
 						<NavLink end={url === "/"} key={url} to={url}>
@@ -209,7 +215,11 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						</NavLink>
 					))}
 				</nav>
-				{contacts ? (
+				{path === "/transfers" ? (
+					<Transfers />
+				) : path === "/notifications" ? (
+					<Alerts />
+				) : contacts ? (
 					<Contacts
 						key={session.membership_id}
 						user={session.user_id}

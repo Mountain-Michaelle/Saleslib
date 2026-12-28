@@ -47,6 +47,8 @@ export async function listRecords(
 	status?: string,
 	pipeline?: string,
 	overdue = false,
+	q = "",
+	state: string | null = null,
 ) {
 	if (!Object.hasOwn(records, collection)) throw Error("Unknown collection");
 	const spec = records[collection];
@@ -78,6 +80,21 @@ export async function listRecords(
 		where.push(`c.lifecycle_status=$${values.push(status)}`);
 	if (collection === "tasks" && overdue)
 		where.push("c.status='open' AND c.due_at<now()");
+	if (state && (collection === "activities" || collection === "tasks"))
+		where.push(`c.status=$${values.push(state)}`);
+	if (q) {
+		const fields = {
+			contacts: ["search_name", "email", "phone_e164"],
+			accounts: ["name", "domain"],
+			deals: ["title"],
+			tasks: ["title"],
+			activities: ["subject"],
+		}[collection];
+		const param = values.push(`%${q.replace(/[!%_]/g, "!$&")}%`);
+		where.push(
+			`(${fields.map((field) => `c.${field} ILIKE $${param} ESCAPE '!'`).join(" OR ")})`,
+		);
+	}
 	if (id) where.push(`c.id=$${values.push(id)}`);
 	if (cursor) where.push(`c.id>$${values.push(cursor)}`);
 	const { rows } = await c.query(

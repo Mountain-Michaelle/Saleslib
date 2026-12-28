@@ -8,6 +8,7 @@ export const lifecycle = z.enum([
 ]);
 export const contactId = z.uuid();
 export const contactParams = z.strictObject({
+	q: z.optional(z.string().check(z.maxLength(120))),
 	cursor: z.optional(z.uuid()),
 	lifecycle_status: z.optional(lifecycle),
 });

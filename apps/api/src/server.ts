@@ -1,10 +1,12 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { readConfig } from "@saleslib/config";
+import { feedback } from "@saleslib/core/daily";
 import { identity } from "@saleslib/core/identity";
 import { connect, verify } from "@saleslib/db/gateway";
 import { logFailure } from "@saleslib/observability";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
@@ -47,6 +49,8 @@ for (const path of [
 	"/deals",
 	"/deals/:id",
 	"/activities",
+	"/transfers",
+	"/notifications",
 	"/activities/:id",
 	"/tasks",
 	"/tasks/:id",
@@ -64,6 +68,21 @@ for (const path of [
 	app.get(path, serveStatic({ path: `${root}/index.html` }));
 
 const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];
+app.post(
+	"/public/v1/webhooks/resend",
+	bodyLimit({ maxSize: 65536 }),
+	async (c) => {
+		const secret = process.env.RESEND_WEBHOOK_SECRET;
+		if (!secret) return c.body(null, 503);
+		const ok = await feedback(
+			api,
+			new Uint8Array(await c.req.arrayBuffer()),
+			c.req.raw.headers,
+			secret,
+		);
+		return ok ? c.body(null, 204) : c.body(null, 400);
+	},
+);
 app.route("/api/v1", identityRoutes(identity(api), origins));
 app.onError((error, c) => {
 	logFailure(c.get("id"), error);

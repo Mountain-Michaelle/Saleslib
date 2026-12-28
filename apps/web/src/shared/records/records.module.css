@@ -372,3 +372,17 @@ button.pill {
 	background: var(--surface);
 	color: var(--accent);
 }
+.search {
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--bg);
+	color: var(--text);
+	padding: 10px 14px;
+	min-height: 42px;
+	width: min(100%, 18rem);
+	font-size: 16px;
+}
+.search:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}

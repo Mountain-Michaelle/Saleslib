@@ -93,9 +93,11 @@ export async function readContacts(
 	cursor: string | undefined,
 	signal: AbortSignal,
 	status?: string,
+	q?: string,
 ) {
 	const params = new URLSearchParams();
 	if (cursor) params.set("cursor", cursor);
+	if (q) params.set("q", q);
 	if (status) params.set("lifecycle_status", status);
 	const { data } = await request(
 		`contacts${params.size ? `?${params.toString()}` : ""}`,

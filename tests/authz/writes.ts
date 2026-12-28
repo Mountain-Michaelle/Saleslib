@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
+import { checksum, tick } from "@saleslib/core/daily";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
+import { Webhook } from "standardwebhooks";
+import { claim, finish } from "../../packages/core/daily/queue.ts";
 
 test("CRM live writes, isolation, concurrent retries, rollback and history", {
 	timeout: 100000,
@@ -55,6 +58,11 @@ test("CRM live writes, isolation, concurrent retries, rollback and history", {
 				[tenant],
 			);
 		});
+	const directory = mkdtempSync("/tmp/saleslib-csv-");
+	process.env.TEST_CSV_DIRECTORY = directory;
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	const signingSecret = `whsec_${randomBytes(32).toString("base64")}`;
+	process.env.RESEND_WEBHOOK_SECRET = signingSecret;
 	const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
 		stdio: ["ignore", "pipe", "inherit"],
 	});
@@ -378,4 +386,300 @@ test("CRM live writes, isolation, concurrent retries, rollback and history", {
 			() => document.documentElement.scrollWidth <= innerWidth,
 		),
 	);
+	const api = connect(process.env.API_URL),
+		worker = connect(process.env.WORKER_URL);
+	t.after(async () => {
+		await Promise.all([api.end(), worker.end()]);
+	});
+	assert.equal((await call("contacts?q=ada")).data.items.length, 1);
+	assert.equal((await outsider("contacts?q=ada")).data.items.length, 0);
+	assert.equal((await call("contacts?q=%25")).data.items.length, 0);
+	assert.equal((await call("accounts?q=Birch")).data.items.length, 1);
+	assert.equal((await call("deals?q=Launch")).data.items.length, 1);
+	assert.equal(
+		(await call("tasks?status=done&q=prepare")).data.items.length,
+		1,
+	);
+	assert.equal((await call("activities?q=Introduction")).data.items.length, 1);
+	assert.equal((await call("tasks?status=invalid")).status, 400);
+	await assert.rejects(worker.query("select payload from crm.outbox_events"), {
+		code: "42501",
+	});
+	await assert.rejects(worker.query("select id from crm.contacts"), {
+		code: "42501",
+	});
+	await assert.rejects(
+		worker.query("update crm.outbox_events set type='other'"),
+		{ code: "42501" },
+	);
+	assert.ok(
+		(await worker.query("SELECT id FROM crm.outbox_events")).rows.length,
+	);
+	const firstJob = await claim(worker);
+	assert.ok(firstJob);
+	await worker.query(
+		"update crm.outbox_events set lease_until=now()-interval '1 minute' where id=$1",
+		[firstJob.id],
+	);
+	const retry = await claim(worker);
+	assert.equal(retry.id, firstJob.id);
+	assert.equal(await finish(worker, firstJob, "done"), false);
+	await finish(worker, retry, "retry");
+	await worker.query(
+		"update crm.outbox_events set available_at=now() where id=$1",
+		[retry.id],
+	);
+	const sent = new Set<string>();
+	let crashed = false;
+	async function drain() {
+		for (let i = 0; i < 120; i++) {
+			if (
+				!(await tick(worker, api, async (_to, _event, key) => {
+					if (!crashed) {
+						sent.add(key);
+						crashed = true;
+						throw Error("provider timeout");
+					}
+					sent.add(key);
+				}))
+			)
+				return;
+		}
+		throw Error("Queue stuck");
+	}
+	const due = await write("tasks", {
+		title: "Time to call",
+		due_at: "2021-01-01T12:00:00.000Z",
+	});
+	await drain();
+	assert.ok(crashed);
+	const before = sent.size;
+	await worker.query(
+		"update crm.outbox_events set available_at=now() where status='failed'",
+	);
+	await drain();
+	assert.equal(sent.size, before);
+	const hook = new Webhook(signingSecret);
+	for (const type of ["email.bounced", "email.complained"]) {
+		const msg = randomUUID(),
+			at = new Date(),
+			body = JSON.stringify({ type, data: { to: [`${actor}@example.org`] } });
+		const signature = hook.sign(msg, at, body);
+		const deliver = (sig: string) =>
+			fetch(`${base}/public/v1/webhooks/resend`, {
+				method: "POST",
+				headers: {
+					"svix-id": msg,
+					"svix-timestamp": String(Math.floor(at.getTime() / 1000)),
+					"svix-signature": sig,
+				},
+				body,
+			});
+		assert.equal((await deliver("bad")).status, 400);
+		assert.equal((await deliver(signature)).status, 204);
+		assert.equal((await deliver(signature)).status, 204);
+	}
+	await tx(api, a, async (c) =>
+		assert.equal(
+			(await c.query("SELECT id FROM crm.email_suppressions")).rowCount,
+			2,
+		),
+	);
+	await tx(api, b, async (c) =>
+		assert.equal(
+			(await c.query("SELECT id FROM crm.email_suppressions")).rowCount,
+			0,
+		),
+	);
+	await write("tasks", {
+		title: "Suppressed",
+		due_at: "2020-02-01T00:00:00.000Z",
+	});
+	await drain();
+	assert.equal(sent.size, before);
+	assert.equal(
+		(
+			await worker.query(
+				"SELECT id FROM crm.outbox_events WHERE status IN ('failed','dead')",
+			)
+		).rows.length,
+		0,
+	);
+	const notifications = (await call("notifications")).data.items;
+	const alert = notifications.find(
+		(v: { entity_id: string; type: string }) =>
+			v.entity_id === due.id && v.type === "task.reminder",
+	);
+	assert.ok(alert);
+	assert.equal(
+		(await outsider(`notifications/${alert.id}/read`, {})).status,
+		404,
+	);
+	await write(`notifications/${alert.id}/read`, {});
+	assert.equal((await peer("transfers")).status, 403);
+	const bytes = Buffer.from(
+		"Name,Email\n=2+5,crm@example.org\nAgain,crm@example.org\nInvalid,bad-email\n",
+	);
+	const config = {
+		kind: "contacts",
+		size: bytes.length,
+		checksum: checksum(bytes),
+		mapping: ["first_name", "email"],
+		policy: "skip",
+	};
+	assert.equal(
+		(await call("imports", { ...config, size: 5242881 })).status,
+		422,
+	);
+	assert.equal((await peer("imports", config)).status, 403);
+	const job = await write("imports", config);
+	const put = await page.evaluate(
+		async ({ id, text }) =>
+			(
+				await fetch(`/api/v1/imports/${id}/upload`, {
+					method: "PUT",
+					headers: { "X-CSRF": "1", "Content-Type": "text/csv" },
+					body: text,
+				})
+			).status,
+		{ id: job.id, text: bytes.toString() },
+	);
+	assert.equal(put, 200);
+	await write(`imports/${job.id}/validate`, { version: 1 });
+	await drain();
+	const current = async (id: string) =>
+		(await call("transfers")).data.items.find(
+			(r: { id: string }) => r.id === id,
+		);
+	assert.equal((await current(job.id)).status, "ready");
+	const report = await page.evaluate(
+		async (id) => (await fetch(`/api/v1/imports/${id}/review`)).text(),
+		job.id,
+	);
+	assert.ok(report.includes("invalid_fields"));
+	assert.equal((await outsider(`imports/${job.id}/review`)).status, 404);
+	const apply = () =>
+		call(`imports/${job.id}/apply`, { version: 3 }, "POST", job.id);
+	assert.deepEqual(await apply(), await apply());
+	await drain();
+	const done = await current(job.id);
+	assert.equal(done.status, "completed_with_errors");
+	assert.deepEqual(
+		[done.applied_rows, done.failed_rows, done.skipped_rows],
+		[1, 1, 1],
+	);
+	assert.equal((await outsider(`imports/${job.id}/report`)).status, 404);
+	assert.equal(
+		(await call("exports", { kind: "contacts", password: "wrong" })).status,
+		403,
+	);
+	const out = await write("exports", { kind: "contacts", password });
+	await drain();
+	assert.equal((await current(out.id)).status, "completed");
+	const csv = await page.evaluate(
+		async (id) => (await fetch(`/api/v1/exports/${id}/download`)).text(),
+		out.id,
+	);
+	assert.ok(csv.includes("'=2+5"));
+	assert.equal((await outsider(`exports/${out.id}/download`)).status, 404);
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await link("Accounts").click();
+	const search = page.getByRole("searchbox", { name: "Search accounts" });
+	await search.fill("Birch");
+	await page.waitForURL(/accounts\?q=Birch/);
+	await page
+		.getByRole("link", { name: /Birch Labs/ })
+		.first()
+		.waitFor();
+	await link("Notifications").click();
+	await page.getByText("Task due", { exact: true }).first().waitFor();
+	await button("Preferences").click();
+	await page.getByLabel("Task due email").uncheck();
+	await page
+		.locator('input[aria-label="Task due email"]:enabled:not(:checked)')
+		.waitFor();
+	await link("Transfers").click();
+	await page.getByLabel("CSV file").setInputFiles({
+		name: "example.csv",
+		mimeType: "text/csv",
+		buffer: Buffer.from("First name,Email\nTina,tina@example.org\n"),
+	});
+	await page.getByLabel("Map Email").waitFor();
+	await button("Upload and validate").click();
+	await page.getByText("Validating", { exact: true }).waitFor();
+	await drain();
+	await button("Refresh").click();
+	await button("Apply valid rows").click();
+	await page.getByText("Applying", { exact: true }).waitFor();
+	await drain();
+	await button("Refresh").click();
+	await page.getByText(/1 row · 1 applied/).waitFor();
+	await button("Export").click();
+	await page.getByLabel("Confirm password").fill(password);
+	await button("Request export").click();
+	await page.getByText("Pending", { exact: true }).waitFor();
+	await drain();
+	await button("Refresh").click();
+	await link("Download CSV").nth(1).waitFor();
+	await page.setViewportSize({ width: 360, height: 740 });
+	assert.ok(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth <= innerWidth,
+		),
+	);
+	await drain();
+	async function synthetic(type: string, max: number) {
+		const id = randomUUID();
+		await tx(owner, b, (db) =>
+			db.query(
+				"INSERT INTO crm.outbox_events(tenant_id,id,type,max_attempts,payload) VALUES($1,$2,$3,$4,'{}')",
+				[b, id, type, max],
+			),
+		);
+		return id;
+	}
+	const poison = await synthetic("bad.payload", 3);
+	const race = await Promise.all([claim(worker), claim(worker)]);
+	assert.equal(race.filter(Boolean).length, 1);
+	const claimed = race.find(Boolean);
+	assert.ok(claimed);
+	assert.equal(claimed.id, poison);
+	await worker.query(
+		"UPDATE crm.outbox_events SET lease_until=now()-interval '1 minute' WHERE id=$1",
+		[poison],
+	);
+	await drain();
+	const state = async (id: string) =>
+		(
+			await worker.query("SELECT status FROM crm.outbox_events WHERE id=$1", [
+				id,
+			])
+		).rows[0].status;
+	assert.equal(await state(poison), "dead");
+	const exhausted = await synthetic("retry", 2);
+	for (let i = 0; i < 2; i++) {
+		const job = await claim(worker);
+		assert.equal(job.id, exhausted);
+		await finish(worker, job, "retry");
+		await worker.query(
+			"UPDATE crm.outbox_events SET available_at=now() WHERE id=$1",
+			[exhausted],
+		);
+	}
+	assert.equal(await state(exhausted), "dead");
+	const waiting = await synthetic("blocked", 1);
+	for (const status of ["suspended", "purged"]) {
+		await tx(owner, b, (db) =>
+			db.query("UPDATE crm.tenants SET status=$1", [status]),
+		);
+		await worker.query(
+			"UPDATE crm.outbox_events SET available_at=now() WHERE id=$1",
+			[waiting],
+		);
+		await drain();
+		assert.equal(
+			await state(waiting),
+			status === "suspended" ? "pending" : "resolved",
+		);
+	}
 });

@@ -1,0 +1,33 @@
+.panel fieldset {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	padding: clamp(14px, 3vw, 24px);
+	min-width: 0;
+}
+.panel h3 {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.panel p {
+	color: var(--muted);
+	font-size: 14px;
+}
+.panel a,
+.panel [role="alert"] {
+	color: var(--accent);
+	font-weight: 550;
+}
+.panel a {
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+.panel article {
+	gap: 16px;
+}
+.panel input::file-selector-button {
+	color: var(--accent);
+	font-weight: 600;
+	margin-right: 10px;
+	cursor: pointer;
+}

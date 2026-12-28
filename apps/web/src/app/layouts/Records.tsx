@@ -11,6 +11,7 @@ import {
 	verbs,
 } from "../../shared/records/messages.ts";
 import css from "../../shared/records/records.module.css";
+import { Search } from "../../shared/records/Search.tsx";
 import { Button, Select } from "../../shared/ui/index.tsx";
 import { useTenant } from "../contexts/tenant/index.tsx";
 
@@ -43,9 +44,17 @@ function List({ name }: { name: Resource }) {
 	const current =
 		search.get("pipeline") ||
 		String((pipelines.find((r) => r.is_default) || pipelines[0])?.id ?? "");
+	const searchable = !settings.includes(name),
+		state = search.get("status") ?? "",
+		q = search.get("q") ?? "";
 	const list = useData(
 		name +
 			"?limit=50" +
+			(searchable && q ? `&q=${encodeURIComponent(q)}` : "") +
+			(state ? `&status=${encodeURIComponent(state)}` : "") +
+			(name === "tasks" && search.get("overdue") === "true"
+				? "&overdue=true"
+				: "") +
 			(cursor && uuid.safeParse(cursor).success ? `&cursor=${cursor}` : "") +
 			(board && current ? `&pipeline_id=${encodeURIComponent(current)}` : ""),
 		!board || !!current || pipes.isSuccess,
@@ -64,6 +73,13 @@ function List({ name }: { name: Resource }) {
 	function change(k: string, v: string) {
 		const params = new URLSearchParams(search);
 		params.delete("cursor");
+		if (k === "status") {
+			params.delete("overdue");
+			if (v === "overdue") {
+				params.set("overdue", "true");
+				v = "";
+			}
+		}
 		if (v) params.set(k, v);
 		else params.delete(k);
 		update(params);
@@ -95,6 +111,27 @@ function List({ name }: { name: Resource }) {
 		<>
 			<div className={css.title}>
 				<h2>{titles[name]}</h2>
+				{searchable && (
+					<Search key={name} label={`Search ${titles[name].toLowerCase()}`} />
+				)}
+				{(name === "tasks" || name === "activities") && (
+					<Select
+						label="Status"
+						className={css.secondary}
+						value={search.get("overdue") === "true" ? "overdue" : state}
+						onChange={(e) => change("status", e.target.value)}
+					>
+						<option value="">All statuses</option>
+						{(name === "tasks"
+							? ["open", "overdue", "done", "cancelled"]
+							: ["planned", "completed", "cancelled"]
+						).map((s) => (
+							<option value={s} key={s}>
+								{human(s)}
+							</option>
+						))}
+					</Select>
+				)}
 				<div className={css.tools}>
 					{deals && (
 						<>
@@ -147,6 +184,13 @@ function List({ name }: { name: Resource }) {
 				<p role="alert">{ui.error}</p>
 			) : list.isPending ? (
 				<p role="status">{ui.loading}</p>
+			) : !rows.length && (q || state || search.get("overdue")) ? (
+				<div className={css.empty}>
+					<h3>No matches</h3>
+					<Button className={css.text} onClick={() => update({})}>
+						Clear filters
+					</Button>
+				</div>
 			) : board && columns.length ? (
 				<div className={css.board}>
 					{columns.map((s) => (

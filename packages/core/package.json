@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./daily": "./daily/index.ts",
 		"./crm": "./crm/index.ts",
 		"./authz": "./authz/index.ts",
 		"./identity": "./identity/index.ts"
@@ -11,6 +12,9 @@
 	"dependencies": {
 		"@node-rs/argon2": "^2.2.2",
 		"@saleslib/contracts": "1.0.0",
-		"@saleslib/db": "1.0.0"
+		"@saleslib/db": "1.0.0",
+		"aws4fetch": "^1.0.20",
+		"csv-parse": "^7.0.3",
+		"standardwebhooks": "^1.4.2"
 	}
 }

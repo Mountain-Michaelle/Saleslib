@@ -62,3 +62,10 @@ jobs:
         run: bash infra/verify-dump.sh
         env:
           NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}
+      - name: Verify separate private CRM transfer storage
+        run: node infra/verify-transfers.ts
+        env:
+          CRM_R2_BUCKET: ${{ secrets.CRM_R2_BUCKET }}
+          CRM_R2_ENDPOINT: ${{ secrets.CRM_R2_ENDPOINT }}
+          CRM_R2_ACCESS_KEY_ID: ${{ secrets.CRM_R2_ACCESS_KEY_ID }}
+          CRM_R2_SECRET_ACCESS_KEY: ${{ secrets.CRM_R2_SECRET_ACCESS_KEY }}
