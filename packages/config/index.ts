@@ -117,6 +117,28 @@ export function readConfig(
 			);
 		}
 	}
+	if (staging && values.SIGNUP_EMAILS !== undefined) {
+		if (
+			!values.SIGNUP_EMAILS.split(",").every(
+				(v) => z.email().safeParse(v.trim()).success,
+			)
+		)
+			issues.push(
+				"SIGNUP_EMAILS invalid. Enter comma-separated approved email addresses.",
+			);
+		if (service === "worker") {
+			validate("SESSION_KEY");
+			validate("ALLOWED_ORIGINS");
+			if (values.EMAIL_PROVIDER !== "resend")
+				issues.push("EMAIL_PROVIDER must be resend when signup is enabled.");
+		} else if (
+			!/^[1-9]\d{0,3}$/.test(values.TRIAL_DAYS ?? "") ||
+			Number(values.TRIAL_DAYS) > 3650
+		)
+			issues.push(
+				"TRIAL_DAYS missing or invalid. Enter a whole number from 1 to 3650.",
+			);
+	}
 	if (staging) {
 		validate("CRM_R2_ENDPOINT");
 		validate("CRM_R2_BUCKET");

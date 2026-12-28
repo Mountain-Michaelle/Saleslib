@@ -18,7 +18,7 @@ export async function destination(
  SELECT tm.team_id FROM crm.team_members tm JOIN crm.teams t ON t.tenant_id=tm.tenant_id AND t.id=tm.team_id
  WHERE tm.tenant_id=m.tenant_id AND tm.membership_id=m.id AND t.deleted_at IS NULL) AS teams
  FROM crm.memberships m JOIN crm.users u ON u.id=m.user_id JOIN crm.tenants t ON t.tenant_id=m.tenant_id
- WHERE m.tenant_id=$1 AND m.id=$2 AND m.status='active' AND t.status='active' AND u.status='active' AND u.email_verified_at IS NOT NULL`,
+ WHERE m.tenant_id=$1 AND m.id=$2 AND m.status='active' AND t.status IN ('active','past_due','suspended','cancelling') AND u.status='active' AND u.email_verified_at IS NOT NULL`,
 		[tenant, id],
 	);
 	if (!m) throw Error("Assignment denied");

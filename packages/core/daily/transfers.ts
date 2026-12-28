@@ -26,7 +26,7 @@ export async function reserve(
 ) {
 	const key = metric === "storage_bytes" ? metric : `${metric}_per_month`;
 	const row = await db.query(
-		`WITH cap AS (SELECT e.int_value AS lim,CASE WHEN $2='storage_bytes' THEN 'epoch'::timestamptz ELSE date_trunc('month',now(),coalesce((SELECT timezone FROM crm.tenant_settings WHERE tenant_id=$1),'UTC')) END AS period FROM crm.subscriptions s JOIN crm.plan_entitlements e ON e.plan_id=s.plan_id WHERE s.tenant_id=$1 AND s.status IN ('trialing','active','past_due') AND e.key=$3)
+		`WITH cap AS (SELECT e.int_value AS lim,CASE WHEN $2='storage_bytes' THEN 'epoch'::timestamptz ELSE coalesce(s.current_period_start,date_trunc('month',now(),coalesce((SELECT timezone FROM crm.tenant_settings WHERE tenant_id=$1),'UTC'))) END AS period FROM crm.subscriptions s JOIN crm.plan_entitlements e ON e.plan_id=s.plan_id WHERE s.tenant_id=$1 AND (s.status IN ('trialing','active','past_due') OR ($2 IN ('exports','storage_bytes') AND EXISTS(SELECT FROM crm.tenants WHERE status IN ('suspended','cancelling')))) AND e.key=$3 ORDER BY (s.status IN ('trialing','active','past_due')) DESC,s.created_at DESC LIMIT 1)
 INSERT INTO crm.usage_counters AS u(tenant_id,metric_key,period_start,value)
 SELECT $1,$2,period,$4::bigint FROM cap WHERE $4<=lim
 ON CONFLICT(tenant_id,metric_key,period_start) DO UPDATE SET value=u.value+excluded.value,updated_at=now() WHERE u.value+excluded.value<=(SELECT lim FROM cap) RETURNING value`,

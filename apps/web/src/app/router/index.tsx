@@ -6,6 +6,7 @@ import { useApp } from "../contexts/app/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
 import { SignIn } from "../layouts/SignIn.tsx";
 
+const Signup = lazy(() => import("../layouts/Signup.tsx"));
 const Workspace = lazy(() => import("../layouts/Workspace.tsx"));
 function Screen({ login }: { login: boolean }) {
 	const { status, refresh, session } = useAuth();
@@ -29,6 +30,12 @@ function Screen({ login }: { login: boolean }) {
 				)}
 			</main>
 		);
+	if (!session && login && location.pathname !== "/sign-in")
+		return (
+			<Suspense fallback={bar}>
+				<Signup bar={bar} />
+			</Suspense>
+		);
 	if (!session)
 		return login ? <SignIn bar={bar} /> : <Navigate to="/sign-in" replace />;
 	return login ? (
@@ -40,12 +47,15 @@ function Screen({ login }: { login: boolean }) {
 	);
 }
 export const router = createBrowserRouter([
+	{ path: "/signup", element: <Screen login /> },
+	{ path: "/verify-email", element: <Screen login /> },
 	{ path: "/sign-in", element: <Screen login /> },
 	{ path: "/", element: <Screen login={false} /> },
 	{ path: "/contacts/:id?", element: <Screen login={false} /> },
 	{ path: "/accounts/:id?", element: <Screen login={false} /> },
 	{ path: "/deals/:id?", element: <Screen login={false} /> },
 	{ path: "/transfers", element: <Screen login={false} /> },
+	{ path: "/billing", element: <Screen login={false} /> },
 	{ path: "/notifications", element: <Screen login={false} /> },
 	{ path: "/activities/:id?", element: <Screen login={false} /> },
 	{ path: "/tasks/:id?", element: <Screen login={false} /> },

@@ -46,6 +46,9 @@ app.get("/assets/*", serveStatic({ root }));
 app.get("/mark.svg", serveStatic({ root }));
 for (const path of [
 	"/",
+	"/billing",
+	"/signup",
+	"/verify-email",
 	"/sign-in",
 	"/contacts",
 	"/contacts/:id",

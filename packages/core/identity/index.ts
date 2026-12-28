@@ -15,7 +15,7 @@ const dummy = hash(randomBytes(32), {
 	parallelism: 1,
 });
 type RequestInfo = { requestId: string; ip: string };
-async function consume(db: Database, key: string, limit: number) {
+export async function consume(db: Database, key: string, limit: number) {
 	const { rows } = await db.query(
 		`
  INSERT INTO crm.login_limits AS l (key,attempts,expires_at) VALUES($1,1,now()+interval '15 minutes')
@@ -51,9 +51,9 @@ async function audit(
 }
 async function membership(c: TenantQuery, user: string) {
 	const { rows } = await c.query(
-		`SELECT m.user_id,m.tenant_id,m.id AS membership_id,m.role,t.name AS tenant_name
+		`SELECT m.user_id,m.tenant_id,m.id AS membership_id,m.role,t.name AS tenant_name,t.status AS tenant_status
  FROM crm.memberships m JOIN crm.tenants t USING(tenant_id)
- WHERE m.user_id=$1 AND m.status='active' AND t.status='active'`,
+ WHERE m.user_id=$1 AND m.status='active' AND (t.status='active' OR (t.status IN ('past_due','suspended','cancelling') AND EXISTS (SELECT FROM crm.subscriptions s WHERE s.tenant_id=t.tenant_id)))`,
 		[user],
 	);
 	return rows.length === 1 ? session.parse(rows[0]) : null;
@@ -204,6 +204,14 @@ export function identity(db: Database) {
 		).rows[0];
 		return !!user && (await verify(user.password_hash, password));
 	}
-	return { login, access, confirm };
+	return {
+		login,
+		access,
+		confirm,
+		signup: (body: unknown, ip: string) => register(db, body, ip),
+		activate: (body: unknown, ip: string) => activate(db, body, ip),
+	};
 }
 class InactiveMembership extends Error {}
+
+import { activate, register } from "./signup.ts";

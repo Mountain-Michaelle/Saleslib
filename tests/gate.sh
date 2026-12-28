@@ -26,6 +26,7 @@ npm run db:check
 node --test tests/isolation/e2e.ts
 node --test tests/authz/sessions.ts
 node --test tests/authz/daily.ts
+node --test tests/authz/commercial.ts
 node --test tests/authz/writes.ts
 node --test tests/isolation/records.ts
 node --test tests/isolation/matrix.ts

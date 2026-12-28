@@ -8,6 +8,7 @@ import {
 } from "@saleslib/contracts/v1/crm";
 import { download, maxBytes } from "@saleslib/contracts/v1/daily";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
+import { overview } from "@saleslib/core/billing";
 import {
 	type Collection,
 	type Context as ContextCRM,
@@ -111,6 +112,21 @@ export function identityRoutes(
 		}
 		await next();
 	});
+	for (const name of ["signup", "activate"] as const)
+		app.post(`/${name}`, async (c) => {
+			if (c.req.header("content-type")?.split(";")[0] !== "application/json")
+				return deny(c, 400, "invalid_request");
+			const code = await service[name](
+				await c.req.json().catch(() => null),
+				info(c).ip,
+			);
+			if (code === 201 || code === 202) return c.json({ ok: true }, code);
+			return deny(
+				c,
+				code === 429 ? 429 : code === 503 ? 503 : code === 422 ? 422 : 400,
+				"invalid_request",
+			);
+		});
 	app.post("/sessions", async (c) => {
 		if (c.req.header("content-type")?.split(";")[0] !== "application/json")
 			return deny(c, 400, "invalid_request");
@@ -261,7 +277,15 @@ export function identityRoutes(
 		try {
 			const result = await service.access(
 				token,
-				async (db, who) => run(await context(db, who, c.get("id")), key, body),
+				async (db, who) => {
+					if (
+						["suspended", "cancelling"].includes(who.tenant_status ?? "") &&
+						c.req.method !== "GET" &&
+						!c.req.path.endsWith("/exports")
+					)
+						throw new Rejection(403, "read_only");
+					return run(await context(db, who, c.get("id")), key, body);
+				},
 				info(c),
 			);
 			if (!result?.page || !("body" in result.page))
@@ -285,6 +309,7 @@ export function identityRoutes(
 			throw error;
 		}
 	}
+	app.get("/billing", (c) => crm(c, overview));
 	app.get("/notifications", (c) => crm(c, inbox));
 	app.post("/notifications/preferences", (c) => crm(c, preference));
 	app.post("/notifications/:id/read", (c) =>
@@ -320,8 +345,14 @@ export function identityRoutes(
 		try {
 			const result = await service.access(
 				getCookie(c, cookie) ?? "",
-				async (db, who) =>
-					accessFile(await context(db, who, c.get("id")), id, mode),
+				async (db, who) => {
+					if (
+						mode === "upload" &&
+						["suspended", "cancelling"].includes(who.tenant_status ?? "")
+					)
+						throw new Rejection(403, "read_only");
+					return accessFile(await context(db, who, c.get("id")), id, mode);
+				},
 				info(c),
 			);
 			if (!result?.page || !("object_key" in result.page))

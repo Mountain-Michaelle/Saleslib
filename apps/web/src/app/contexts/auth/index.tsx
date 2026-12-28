@@ -75,6 +75,7 @@ function useSessionState() {
 			old &&
 			(old.user_id !== session?.user_id ||
 				old.tenant_id !== session?.tenant_id ||
+				old.tenant_status !== session?.tenant_status ||
 				old.role !== session?.role)
 		) {
 			queries.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });

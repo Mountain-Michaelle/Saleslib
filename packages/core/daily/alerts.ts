@@ -58,7 +58,12 @@ export async function preference(
 		return { id: id ?? m, version: 1 };
 	});
 }
-export type Send = (to: string, event: string, key: string) => Promise<void>;
+export type Send = (
+	to: string,
+	event: string,
+	key: string,
+	link?: string,
+) => Promise<void>;
 export async function notify(
 	api: Database,
 	j: Job,

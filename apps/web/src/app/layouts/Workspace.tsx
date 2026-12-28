@@ -14,6 +14,7 @@ import { usePermission, useTenant } from "../contexts/tenant/index.tsx";
 import styles from "./identity.module.css";
 
 const Transfers = lazy(() => import("../../features/imports/index.tsx"));
+const Billing = lazy(() => import("../../features/billing/index.tsx"));
 const Alerts = lazy(() => import("../../features/notifications/index.tsx"));
 const Records = lazy(() => import("./Records.tsx"));
 function Inbox({ tasks = false }: { tasks?: boolean }) {
@@ -186,7 +187,10 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						<span>{copy.roles[session.role]}</span>
 					</div>
 					<div className={css.tools}>
-						{session.role !== "read_only" && <Add />}
+						{!["suspended", "cancelling"].includes(
+							session.tenant_status ?? "",
+						) &&
+							session.role !== "read_only" && <Add />}
 						<Button
 							className={css.secondary}
 							onClick={() => logout().catch(() => setFailed(true))}
@@ -205,6 +209,7 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						["/tasks", "Tasks"],
 						["/activities", "Activities"],
 						["/notifications", "Notifications"],
+						...(session.role === "owner" ? [["/billing", "Billing"]] : []),
 						...(["owner", "admin", "manager"].includes(session.role)
 							? [["/transfers", "Transfers"]]
 							: []),
@@ -215,7 +220,16 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						</NavLink>
 					))}
 				</nav>
-				{path === "/transfers" ? (
+				{session.tenant_status && session.tenant_status !== "active" && (
+					<p role="status" className="border p-4 my-4 rounded-lg">
+						{session.tenant_status === "past_due"
+							? "Payment overdue. Contact your workspace owner."
+							: "Workspace is read-only. Exports remain available to authorized members."}
+					</p>
+				)}
+				{path === "/billing" ? (
+					<Billing tenant={session.tenant_id} />
+				) : path === "/transfers" ? (
 					<Transfers />
 				) : path === "/notifications" ? (
 					<Alerts />

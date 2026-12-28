@@ -75,6 +75,9 @@ export function SignIn({ bar }: { bar: ReactNode }) {
 							</Button>
 						</div>
 					</form>
+					<a className="block text-center mt-5 underline" href="/signup">
+						Create workspace
+					</a>
 					<p className={styles.hint}>
 						<Icon name="lock" />
 						{copy.note}

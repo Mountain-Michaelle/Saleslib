@@ -112,7 +112,22 @@ export async function processOne(
 		);
 		if (!row) outcome = "done";
 		else if (row.status === "purged") outcome = "resolved";
-		else if (row.status !== "active") outcome = "wait";
+		else if (
+			row.status !== "active" &&
+			row.status !== "past_due" &&
+			!(
+				["suspended", "cancelling"].includes(row.status) &&
+				[
+					"billing.event",
+					"billing.reconcile",
+					"csv.expire",
+					"csv.cleanup",
+					"csv.export",
+				].includes(j.type)
+			) &&
+			!(row.status === "provisioning" && j.type === "auth.verify")
+		)
+			outcome = "wait";
 		else if (
 			j.schema_version !== 1 ||
 			j.attempts > j.max_attempts ||

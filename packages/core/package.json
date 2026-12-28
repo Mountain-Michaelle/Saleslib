@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./billing": "./billing/index.ts",
 		"./daily": "./daily/index.ts",
 		"./crm": "./crm/index.ts",
 		"./authz": "./authz/index.ts",
