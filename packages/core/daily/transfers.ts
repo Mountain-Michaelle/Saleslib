@@ -9,7 +9,15 @@ import {
 import { allowsTenant, visibility } from "../authz/index.ts";
 import { type Context, check, entities, once } from "../crm/transaction.ts";
 import { enqueue } from "./queue.ts";
-export function permit(ctx: Context, kind?: Kind) {
+export function permit(ctx: Context, kind?: Kind | "workspace") {
+	if (kind === "workspace") {
+		check(
+			ctx.p.role === "owner" && ctx.p.membershipStatus === "active",
+			"forbidden",
+			403,
+		);
+		return;
+	}
 	check(
 		allowsTenant(ctx.p, ctx.t, "import") &&
 			(!kind ||
@@ -82,6 +90,7 @@ export async function initiate(
 				await audit(ctx, id, "export.requested");
 				return { id, version: 1 };
 			}
+			check(kind !== "workspace");
 			const mapped = data.mapping.filter(Boolean);
 			check(
 				mapped.length &&

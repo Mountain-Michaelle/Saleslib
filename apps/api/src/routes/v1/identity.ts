@@ -436,12 +436,21 @@ export function identityRoutes(
 				await object("PUT", f.object_key, maxBytes, bytes);
 				return c.json({ stored: true });
 			}
-			const bytes = await object("GET", f.object_key, maxBytes);
+			const workspace = f.kind === "workspace" && mode === "download";
+			const bytes = await object(
+				"GET",
+				f.object_key,
+				workspace ? 128 * 1024 * 1024 : maxBytes,
+			);
 			if (checksum(bytes) !== f.checksum_sha256)
 				return deny(c, 503, "storage_unavailable");
 			return c.body(new Uint8Array(bytes), 200, {
-				"Content-Type": "text/csv;charset=utf-8",
-				"Content-Disposition": `attachment; filename="${mode}.csv"`,
+				"Content-Type": workspace
+					? "application/json"
+					: "text/csv;charset=utf-8",
+				"Content-Disposition": workspace
+					? 'attachment; filename="saleslib-workspace.json"'
+					: `attachment; filename="${mode}.csv"`,
 				"Cache-Control": "private, no-store",
 			});
 		} catch (e) {

@@ -269,9 +269,26 @@ async function applyBatch(api: Database, j: Job, id: string) {
 	});
 }
 async function output(api: Database, j: Job, id: string, report: boolean) {
+	const attachments: {
+		id: string;
+		object_key: string;
+		checksum_sha256: string;
+		size_bytes: string;
+	}[] = [];
 	const content = await scoped(api, j, id, async (ctx, row) => {
 		if (row.status !== (report ? "applying" : "pending")) return;
 		const { db, t } = ctx;
+		if (!report && String(row.kind) === "workspace") {
+			const files = await db.query<(typeof attachments)[number]>(
+				"SELECT id,object_key,checksum_sha256,size_bytes FROM crm.files WHERE deleted_at IS NULL AND scan_status='clean' AND original_name<>'workspace.json' ORDER BY id",
+			);
+			attachments.push(...files.rows);
+			const result = await db.query(
+				"SELECT section,doc::text AS doc FROM crm.workspace_export($1) ORDER BY section,doc::text",
+				[ctx.m],
+			);
+			return `{"format":"saleslib.workspace.v1","records":[${result.rows.map((x) => `{"section":${JSON.stringify(x.section)},"data":${x.doc}}`).join(",")}]}`;
+		}
 		if (report) {
 			const rows = (
 				await db.query(
@@ -314,8 +331,25 @@ async function output(api: Database, j: Job, id: string, report: boolean) {
 		);
 	});
 	if (!content) return;
-	const bytes = Buffer.from(content);
-	check(bytes.length <= maxBytes, "size_limit");
+	const workspace = content.startsWith('{"format":"saleslib.workspace.v1"');
+	const limit = workspace ? 128 * 1024 * 1024 : maxBytes;
+	const encoded: string[] = [];
+	let size = Buffer.byteLength(content);
+	for (const file of attachments) {
+		size += Math.ceil(Number(file.size_bytes) / 3) * 4 + 100;
+		check(size <= limit, "size_limit");
+		const raw = await object("GET", file.object_key, Number(file.size_bytes));
+		check(checksum(raw) === file.checksum_sha256, "checksum_mismatch");
+		encoded.push(
+			JSON.stringify({ id: file.id, base64: raw.toString("base64") }),
+		);
+	}
+	const bytes = Buffer.from(
+		workspace
+			? `${content.slice(0, -1)},"files":[${encoded.join(",")}]}`
+			: content,
+	);
+	check(bytes.length <= limit, "size_limit");
 	const key = await scoped(api, j, id, async (ctx, r) => {
 		const { db, t, m } = ctx;
 		if (r.status !== (report ? "applying" : "pending")) return;
@@ -337,7 +371,7 @@ async function output(api: Database, j: Job, id: string, report: boolean) {
 				t,
 				id,
 				k,
-				report ? "report.csv" : "export.csv",
+				workspace ? "workspace.json" : report ? "report.csv" : "export.csv",
 				bytes.length,
 				checksum(bytes),
 				m,
@@ -354,7 +388,7 @@ async function output(api: Database, j: Job, id: string, report: boolean) {
 		return k;
 	});
 	if (!key) return;
-	await object("PUT", key, maxBytes, bytes);
+	await object("PUT", key, limit, bytes);
 	await scoped(api, j, id, async ({ db }) => {
 		await db.query("UPDATE crm.files SET scan_status='clean' WHERE id=$1", [
 			id,

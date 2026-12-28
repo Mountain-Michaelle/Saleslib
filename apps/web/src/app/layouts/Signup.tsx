@@ -4,6 +4,11 @@ import { Button, Field } from "../../shared/ui/index.tsx";
 import styles from "./identity.module.css";
 export default function Signup({ bar }: { bar: ReactNode }) {
 	const verify = location.pathname === "/verify-email";
+	const [claim] = useState(() =>
+		verify ? new URLSearchParams(location.search).get("claim") : null,
+	);
+	const first = claim === "first";
+	const member = claim === "member";
 	const [token] = useState(() => location.hash.slice(1));
 	useEffect(() => {
 		if (token) history.replaceState(history.state, "", location.pathname);
@@ -20,7 +25,11 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 						{sent
 							? "Check your inbox"
 							: verify
-								? "Set your password"
+								? first
+									? "Claim administrator access"
+									: member
+										? "Join your workspace"
+										: "Set your password"
 								: "Create workspace"}
 					</h1>
 					{sent ? (
@@ -67,7 +76,11 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 												: e instanceof ApiError && e.status === 422
 													? "Choose a less predictable password."
 													: verify
-														? "This link may have expired. Request a new one."
+														? first
+															? "Check the setup password. The claim link works once within 24 hours."
+															: member
+																? "This invitation is invalid or expired. Ask your administrator for a new invitation."
+																: "This link may have expired. Request a new one."
 														: "Could not create workspace. Check your details and retry.",
 									);
 								} finally {
@@ -79,9 +92,13 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 								<Field
 									id="password"
 									name="password"
-									label="Password (12 or more characters)"
+									label={
+										first
+											? "Password set during administrator setup"
+											: "Password (12 or more characters)"
+									}
 									type="password"
-									autoComplete="new-password"
+									autoComplete={first ? "current-password" : "new-password"}
 									required
 									minLength={12}
 									maxLength={128}
@@ -107,7 +124,13 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 							)}
 							{problem && <p role="alert">{problem}</p>}
 							<Button type="submit" disabled={busy}>
-								{verify ? "Activate workspace" : "Send verification link"}
+								{verify
+									? first
+										? "Claim access"
+										: member
+											? "Accept invitation"
+											: "Activate workspace"
+									: "Send verification link"}
 							</Button>
 						</form>
 					)}

@@ -1,33 +1,15 @@
-# First pilot operator
+# First Saleslib platform administrator
 
-Only a database administrator should perform these steps. Record the account owner's explicit authorization and verify the intended environment and address independently. Use psql as the migration role on the direct connection. Stop if an operator exists. Keep all SQL output in the restricted change record.
+Run this once from an interactive Linux or macOS terminal in the repository root after migration 15. Use Node 24 and install dependencies with `npm ci`. Supply the direct migration-role PostgreSQL connection as MIGRATOR_URL and the same 64-character hex SESSION_KEY used by the web service and worker through your trusted secret manager. Keep migration credentials out of web and worker environments.
 
-For a new account only, enter the approved address at the prompt.
+Verify the worker has a functioning email sender, a verified domain and the correct public web address first in ALLOWED_ORIGINS. Check the web service has ENCRYPTION_KEY configured and that mail delivery jobs are running.
 
-```sql
-\prompt 'Approved operator email: ' address
-INSERT INTO crm.pilot_access(email)
-SELECT lower(trim(:'address')) WHERE NOT EXISTS (SELECT FROM crm.operators)
-ON CONFLICT(email) DO UPDATE SET expires_at=excluded.expires_at
-WHERE pilot_access.used_at IS NULL
-RETURNING expires_at;
+```sh
+npm run createsuperuser
 ```
 
-Have the operator visit /signup within 14 days, verify the email, sign in, enroll an authenticator and store recovery codes offline. If verification email fails, check the worker and Resend delivery record. Never set verification flags manually.
+Enter an unused email address and a strong password of 12–128 characters. Input echo is disabled for the password. The transaction reserves the first administrator slot and queues a single-use claim link. It creates no usable operator session. A second invocation is refused even after expiry.
 
-Confirm identity again before granting platform privileges. In the same psql session run the following transaction. Expect exactly one returned ID. If zero, investigate eligibility and leave access unchanged.
+Open the email on the intended Saleslib domain within 24 hours. Enter the same setup password, sign in, enroll the authenticator and store recovery codes offline. Check Billing for operator controls. If delivery fails, investigate the verification job immediately. An expired bootstrap requires a reviewed recovery intervention. Never remove the guard or change verification fields to bypass it.
 
-```sql
-BEGIN;
-LOCK TABLE crm.operators IN SHARE ROW EXCLUSIVE MODE;
-INSERT INTO crm.operators(user_id)
-SELECT u.id FROM crm.users u
-WHERE u.email=lower(trim(:'address')) AND u.email_verified_at IS NOT NULL
-AND u.status='active' AND NOT EXISTS (SELECT FROM crm.operators)
-AND EXISTS (SELECT FROM crm.mfa_credentials m WHERE m.user_id=u.id
-            AND m.verified_at IS NOT NULL AND m.revoked_at IS NULL)
-RETURNING user_id;
-COMMIT;
-```
-
-Record the grant, then sign out and sign back in with MFA. Verify the operator controls in Billing. Approve subsequent pilot signups there. Tenant ownership alone never authorizes operator access.
+In Billing choose the access level and confirm with your password. Workspace users and administrators receive one-use links to join the current workspace. A replacement invitation invalidates the previous one. New platform operators instead receive approval for a new workspace through /signup. Share the signup URL with the approved person. They must finish email verification within 24 hours and enroll MFA on staging. A workspace administrator has no platform privileges.

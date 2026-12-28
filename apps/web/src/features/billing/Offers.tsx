@@ -2,7 +2,7 @@ import { catalog } from "@saleslib/contracts/v1/billing";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, request } from "../../shared/api-client/index.ts";
-import { Button, Field } from "../../shared/ui/index.tsx";
+import { Button, Field, Select } from "../../shared/ui/index.tsx";
 import Operations from "./Operations.tsx";
 
 const money = (minor: number) =>
@@ -49,7 +49,10 @@ export function Offers({
 			refresh();
 			say(
 				action === "approve"
-					? "Pilot access approved."
+					? "access" in body &&
+						(body.access === "rep" || body.access === "admin")
+						? "Invitation queued. The link expires in 24 hours."
+						: "Pilot access approved."
 					: action === "pricing"
 						? "Prices published for new purchases."
 						: action === "renewal"
@@ -152,9 +155,10 @@ export function Offers({
 				<section className="border rounded-xl p-5 grid gap-4">
 					<h3 className="font-semibold">Pilot access</h3>
 					<p>
-						Approve an email for 14 days. Share the signup address with the
-						participant. They’ll verify their email and create their own
-						workspace.
+						Workspace users and administrators get an email invitation valid for
+						24 hours. For new pilot owners (14 days) and platform superusers (24
+						hours), share this signup link. Superusers can grant platform access
+						and manage pricing across Saleslib.
 					</p>
 					<code className="break-all">{location.origin}/signup</code>
 					<form
@@ -173,6 +177,17 @@ export function Offers({
 							label="Participant email"
 							required
 						/>
+						<label htmlFor="pilot-access">
+							Access
+							<Select id="pilot-access" label="Access" name="access">
+								<option value="pilot">Pilot workspace owner</option>
+								<option value="rep">Workspace user · sales rep</option>
+								<option value="admin">Workspace administrator</option>
+								<option value="operator">
+									Platform superuser · claim in 24 hours
+								</option>
+							</Select>
+						</label>
 						<Field
 							id="pilot-confirm"
 							type="password"

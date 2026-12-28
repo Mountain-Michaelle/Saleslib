@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { prices } from "@saleslib/contracts/v1/billing";
 import { credentials } from "@saleslib/contracts/v1/identity";
 import { allowsTenant } from "../authz/index.ts";
 import { type Context, check } from "../crm/transaction.ts";
 import { enqueue } from "../daily/queue.ts";
+import { verification } from "../identity/signup.ts";
 
 async function operator({ db, m }: Context) {
 	return (
@@ -149,10 +150,37 @@ export async function approve(ctx: Context, _key: string, body: unknown) {
 	check(body && typeof body === "object" && "email" in body);
 	const parsed = credentials.shape.email.safeParse(body.email);
 	check(parsed.success, "invalid_email");
-	await ctx.db.query("SELECT crm.approve_pilot($1,$2,$3)", [
-		ctx.m,
-		parsed.data,
-		ctx.requestId,
-	]);
+	if ("access" in body && (body.access === "admin" || body.access === "rep")) {
+		check(
+			allowsTenant(ctx.p, ctx.t, "members", {
+				member: { current: "invite", next: body.access },
+			}),
+			"forbidden",
+			403,
+		);
+		const id = randomUUID();
+		const token = createHash("sha256").update(verification(id)).digest();
+		check(
+			(
+				await ctx.db.query("SELECT crm.invite_staff($1,$2,$3,$4,$5,$6) ok", [
+					ctx.m,
+					parsed.data,
+					body.access,
+					id,
+					token,
+					ctx.requestId,
+				])
+			).rows[0].ok,
+			"invalid_invitation",
+		);
+		await enqueue(ctx.db, ctx.t, "auth.verify", id, { id });
+		return { status: 200 as const, body: { ok: true } };
+	}
+	await ctx.db.query(
+		"access" in body && body.access === "operator"
+			? "SELECT crm.invite_operator($1,$2,$3)"
+			: "SELECT crm.approve_pilot($1,$2,$3)",
+		[ctx.m, parsed.data, ctx.requestId],
+	);
 	return { status: 200 as const, body: { ok: true } };
 }

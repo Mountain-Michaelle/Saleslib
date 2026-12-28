@@ -12,7 +12,7 @@ export async function changeUsage(
 		throw Error("Invalid usage change");
 	if (metric === "seats")
 		await c.query(
-			"SELECT tenant_id FROM crm.tenants WHERE tenant_id=$1 FOR UPDATE",
+			"SELECT tenant_id FROM crm.usage_counters WHERE tenant_id=$1 AND metric_key='seats' FOR UPDATE",
 			[tenant],
 		);
 	const result = await c.query(

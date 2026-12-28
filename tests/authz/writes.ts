@@ -573,6 +573,24 @@ test("CRM live writes, isolation, concurrent retries, rollback and history", {
 		(await call("exports", { kind: "contacts", password: "wrong" })).status,
 		403,
 	);
+	const archive = await write("exports", { kind: "workspace", password });
+	await drain();
+	assert.equal((await current(archive.id)).status, "completed");
+	const snapshot = await page.evaluate(
+		async (id) => (await fetch(`/api/v1/exports/${id}/download`)).json(),
+		archive.id,
+	);
+	assert.equal(snapshot.format, "saleslib.workspace.v1");
+	assert.ok(snapshot.files.length > 0);
+	assert.ok(Buffer.from(snapshot.files[0].base64, "base64").length > 0);
+	assert.ok(
+		snapshot.records.some((x: { section: string }) => x.section === "contacts"),
+	);
+	assert.doesNotMatch(
+		JSON.stringify(snapshot),
+		/password_hash|token_hash|object_key/,
+	);
+	assert.equal((await outsider(`exports/${archive.id}/download`)).status, 404);
 	const out = await write("exports", { kind: "contacts", password });
 	await drain();
 	assert.equal((await current(out.id)).status, "completed");

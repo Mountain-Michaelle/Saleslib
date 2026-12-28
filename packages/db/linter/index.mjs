@@ -27,6 +27,7 @@ for (const file of [
 	)) {
 		if (
 			[
+				"offboarding_routes",
 				"lead_routes",
 				"pilot_access",
 				"operators",

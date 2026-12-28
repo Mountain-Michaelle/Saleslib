@@ -29,7 +29,7 @@ export const upload = z.strictObject({
 	policy: z.enum(["skip", "update", "create"]),
 });
 export const download = z.strictObject({
-	kind,
+	kind: z.enum([...kinds, "workspace"]),
 	password: z.string().check(z.minLength(1), z.maxLength(256)),
 	q: z.optional(z.string().check(z.maxLength(120))),
 });
@@ -45,7 +45,7 @@ export const transfers = z.object({
 	items: z.array(
 		z.object({
 			id,
-			kind: z.enum(kinds),
+			kind: z.enum([...kinds, "workspace"]),
 			status: text,
 			direction: z.enum(["import", "export"]),
 			total_rows: z.int(),

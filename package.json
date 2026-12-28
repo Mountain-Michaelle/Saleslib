@@ -2,6 +2,8 @@
   "name": "saleslib",
   "version": "1.0.0",
   "scripts": {
+    "createsuperuser": "node infra/createsuperuser.ts",
+    "offboard": "node infra/offboard.ts",
     "start": "node apps/api/src/server.ts",
     "test": "bash tests/gate.sh",
     "check": "tsc --noEmit && biome check apps packages tests infra && node packages/db/linter/index.mjs && node --test tests/authz/matrix.ts tests/architecture.mjs tests/security/config.ts",

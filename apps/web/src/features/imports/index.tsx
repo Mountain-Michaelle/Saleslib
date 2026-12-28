@@ -22,8 +22,12 @@ export default function Transfers() {
 	);
 }
 function Panel() {
-	const [mode, setMode] = useState("import"),
-		[kind, choose] = useState<Kind>("contacts"),
+	const owner = useTenant()?.role === "owner";
+	const [whole, setWhole] = useState(false);
+
+	const [mode, setMode] = useState("import");
+	const workspace = whole && owner && mode === "export";
+	const [kind, choose] = useState<Kind>("contacts"),
 		[policy, setPolicy] = useState("skip"),
 		[headers, setHeaders] = useState<string[]>([]),
 		[mapping, map] = useState<string[]>([]),
@@ -122,6 +126,7 @@ function Panel() {
 			: "";
 		const signature = JSON.stringify([
 			mode,
+			workspace,
 			kind,
 			checksum,
 			mapping,
@@ -133,7 +138,11 @@ function Panel() {
 		if (!importing) {
 			await submit(
 				"exports",
-				{ kind, password: data.get("password"), q: data.get("q") },
+				{
+					kind: workspace ? "workspace" : kind,
+					password: data.get("password"),
+					q: workspace ? "" : data.get("q"),
+				},
 				retry.current.key,
 			);
 			form.reset();
@@ -185,12 +194,17 @@ function Panel() {
 						<Select
 							id="kind"
 							label="Records"
-							value={kind}
+							value={workspace ? "workspace" : kind}
 							onChange={(e) => {
 								reset();
-								choose(e.target.value as Kind);
+								setWhole(e.target.value === "workspace");
+								if (e.target.value !== "workspace")
+									choose(e.target.value as Kind);
 							}}
 						>
+							{owner && !importing && (
+								<option value="workspace">Entire workspace (JSON)</option>
+							)}
 							{kinds.map((k) => (
 								<option key={k} value={k}>
 									{titles[k]}
@@ -263,15 +277,23 @@ function Panel() {
 						</>
 					) : (
 						<>
-							<label htmlFor="filter">
-								Search filter
-								<Input
-									id="filter"
-									name="q"
-									placeholder="All visible records"
-									maxLength={120}
-								/>
-							</label>
+							{workspace ? (
+								<p>
+									Includes workspace members, CRM records, deleted records still
+									in retention and activity history. Keep this private archive
+									secure.
+								</p>
+							) : (
+								<label htmlFor="filter">
+									Search filter
+									<Input
+										id="filter"
+										name="q"
+										placeholder="All visible records"
+										maxLength={120}
+									/>
+								</label>
+							)}
 							<label htmlFor="password">
 								Confirm password
 								<Input
@@ -283,8 +305,9 @@ function Panel() {
 								/>
 							</label>
 							<p>
-								Downloads expire after seven days. Formula-like cells are
-								escaped. Open spreadsheets with formulas disabled.
+								{workspace
+									? "JSON includes scanned files encoded as Base64. Download within seven days."
+									: "Downloads expire after seven days. Formula-like cells are escaped. Open spreadsheets with formulas disabled."}
 							</p>
 						</>
 					)}
@@ -348,7 +371,8 @@ function Panel() {
 						<article className={css.line} key={j.id}>
 							<div>
 								<strong>
-									{titles[j.kind]} · {j.direction}
+									{j.kind === "workspace" ? "Entire workspace" : titles[j.kind]}{" "}
+									· {j.direction}
 								</strong>
 								<p>{new Date(j.created_at).toLocaleString()}</p>
 							</div>
@@ -422,7 +446,9 @@ function Panel() {
 								<a href={`/api/v1/imports/${j.id}/report`}>Download report</a>
 							)}
 							{j.direction === "export" && j.status === "completed" && (
-								<a href={`/api/v1/exports/${j.id}/download`}>Download CSV</a>
+								<a href={`/api/v1/exports/${j.id}/download`}>
+									{j.kind === "workspace" ? "Download JSON" : "Download CSV"}
+								</a>
 							)}
 						</article>
 					))}
