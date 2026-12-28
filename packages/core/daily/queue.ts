@@ -118,6 +118,7 @@ export async function processOne(
 			!(
 				["suspended", "cancelling"].includes(row.status) &&
 				[
+					"lead.redact",
 					"auth.reset",
 					"auth.security",
 					"billing.checkout",

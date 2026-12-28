@@ -64,6 +64,7 @@ export const router = createBrowserRouter([
 	{ path: "/accounts/:id?", element: <Screen login={false} /> },
 	{ path: "/deals/:id?", element: <Screen login={false} /> },
 	{ path: "/transfers", element: <Screen login={false} /> },
+	{ path: "/lead-forms", element: <Screen login={false} /> },
 	{ path: "/billing", element: <Screen login={false} /> },
 	{ path: "/notifications", element: <Screen login={false} /> },
 	{ path: "/activities/:id?", element: <Screen login={false} /> },

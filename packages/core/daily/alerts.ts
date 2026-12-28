@@ -111,7 +111,7 @@ export async function notify(
 		const {
 			rows: [r],
 		} = await db.query(
-			`SELECT c.version,m.id,u.email,${task ? "c.remind_at,c.due_at" : "c.lifecycle_status"} FROM crm.${task ? "tasks" : "contacts"} c JOIN crm.memberships m ON m.tenant_id=c.tenant_id AND m.id=c.${task ? "assignee_id" : "owner_id"} JOIN crm.users u ON m.user_id=u.id JOIN crm.tenants w ON c.tenant_id=w.tenant_id WHERE c.id=$1 AND c.deleted_at IS NULL AND m.status='active' AND u.status='active' AND u.email_verified_at IS NOT NULL AND w.status='active' AND ${task ? "c.status='open'" : "c.lifecycle_status='new'"}`,
+			`SELECT c.version,m.id,u.email,${task ? "c.remind_at,c.due_at" : "c.lifecycle_status"} FROM crm.${task ? "tasks" : "contacts"} c JOIN crm.memberships m ON m.tenant_id=c.tenant_id AND m.id=c.${task ? "assignee_id" : "owner_id"} JOIN crm.users u ON m.user_id=u.id JOIN crm.tenants w ON c.tenant_id=w.tenant_id WHERE c.id=$1 AND c.deleted_at IS NULL AND m.status='active' AND u.status='active' AND u.email_verified_at IS NOT NULL AND w.status IN ('active','past_due') AND ${task ? "c.status='open'" : "c.lifecycle_status='new'"}`,
 			[id],
 		);
 		if (!r || (data.recipient && data.recipient !== r.id)) return;

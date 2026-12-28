@@ -1,9 +1,11 @@
 import { serve } from "@hono/node-server";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { startup } from "@saleslib/config";
 import { receive, stripeProvider } from "@saleslib/core/billing";
 import { feedback } from "@saleslib/core/daily";
 import { identity } from "@saleslib/core/identity";
+import { capture } from "@saleslib/core/leads";
 import {
 	connect,
 	databaseOptions,
@@ -48,6 +50,7 @@ app.get("/mark.svg", serveStatic({ root }));
 for (const path of [
 	"/",
 	"/billing",
+	"/lead-forms",
 	"/forgot-password",
 	"/reset-password",
 	"/signup",
@@ -95,6 +98,38 @@ app.post(
 	},
 );
 const origins = process.env.ALLOWED_ORIGINS?.split(",") ?? [];
+app.on(
+	["OPTIONS", "POST"],
+	"/public/v1/leads",
+	bodyLimit({ maxSize: 8192, onError: (c) => c.body(null, 413) }),
+	async (c) => {
+		const preflight = c.req.method === "OPTIONS";
+		const origin = c.req.header("Origin") ?? "";
+		if (
+			!preflight &&
+			c.req.header("Content-Type")?.split(";")[0] !== "application/json"
+		)
+			return c.body(null, 415);
+		const status = await capture(api, {
+			key: c.req.query("key") ?? "",
+			origin,
+			token: c.req.header("Idempotency-Key") ?? "",
+			ip: getConnInfo(c).remote.address ?? "unknown",
+			request: c.get("id"),
+			preflight,
+			raw: preflight ? null : await c.req.json().catch(() => null),
+		});
+		if (status === 403 || status === 429) return c.body(null, status);
+		c.header("Vary", "Origin");
+		c.header("Access-Control-Allow-Origin", origin);
+		if (preflight) {
+			c.header("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key");
+			c.header("Access-Control-Allow-Methods", "POST");
+			return c.body(null, 204);
+		}
+		return c.body(null, status === 202 ? 202 : 400);
+	},
+);
 app.post(
 	"/public/v1/webhooks/resend",
 	bodyLimit({ maxSize: 65536 }),

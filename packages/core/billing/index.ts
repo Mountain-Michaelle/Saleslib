@@ -15,7 +15,7 @@ export async function overview({ p, t, db }: Context) {
 	);
 	check(plan, "no_subscription", 404);
 	const { rows: limits } = await db.query(
-		`SELECT e.key,e.int_value maximum,coalesce(u.value,0) used FROM crm.plan_entitlements e LEFT JOIN crm.usage_counters u ON u.tenant_id=$1 AND u.metric_key=CASE WHEN e.key='contacts_max' THEN 'contacts' ELSE replace(e.key,'_per_month','') END AND u.period_start=CASE WHEN e.key IN ('imports_per_month','exports_per_month') THEN coalesce($3::timestamptz,date_trunc('month',now(),coalesce((SELECT timezone FROM crm.tenant_settings WHERE tenant_id=$1),'UTC'))) ELSE 'epoch' END WHERE e.plan_id=$2 AND e.int_value IS NOT NULL ORDER BY e.key`,
+		`SELECT e.key,e.int_value maximum,coalesce(u.value,0) used FROM crm.plan_entitlements e LEFT JOIN crm.usage_counters u ON u.tenant_id=$1 AND u.metric_key=CASE WHEN e.key='contacts_max' THEN 'contacts' WHEN e.key='lead_forms_max' THEN 'lead_forms' ELSE replace(e.key,'_per_month','') END AND u.period_start=CASE WHEN e.key IN ('imports_per_month','exports_per_month') THEN coalesce($3::timestamptz,date_trunc('month',now(),coalesce((SELECT timezone FROM crm.tenant_settings WHERE tenant_id=$1),'UTC'))) ELSE 'epoch' END WHERE e.plan_id=$2 AND e.int_value IS NOT NULL ORDER BY e.key`,
 		[t, plan.plan_id, plan.current_period_start],
 	);
 	const { rows: events } = await db.query(

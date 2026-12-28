@@ -31,6 +31,7 @@ node --test tests/authz/mfa.ts
 # The next suite simulates separate clients from the same loopback address.
 docker exec "$db" psql -U migrator -d postgres -v ON_ERROR_STOP=1 -c "TRUNCATE crm.login_limits"
 node --test tests/authz/writes.ts
+node --test tests/authz/leads.ts
 node --test tests/isolation/records.ts
 node --test tests/isolation/matrix.ts
 bash tests/isolation/pooler.sh "$db"

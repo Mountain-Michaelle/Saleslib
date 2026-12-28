@@ -14,6 +14,7 @@ import { usePermission, useTenant } from "../contexts/tenant/index.tsx";
 import styles from "./identity.module.css";
 
 const Transfers = lazy(() => import("../../features/imports/index.tsx"));
+const LeadForms = lazy(() => import("../../features/leads/index.tsx"));
 const Billing = lazy(() => import("../../features/billing/index.tsx"));
 const Alerts = lazy(() => import("../../features/notifications/index.tsx"));
 const Records = lazy(() => import("./Records.tsx"));
@@ -213,6 +214,9 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						...(["owner", "admin", "manager"].includes(session.role)
 							? [["/transfers", "Transfers"]]
 							: []),
+						...(["owner", "admin"].includes(session.role)
+							? [["/lead-forms", "Lead forms"]]
+							: []),
 						["/pipelines", "Settings"],
 					].map(([url, label]) => (
 						<NavLink end={url === "/"} key={url} to={url}>
@@ -227,7 +231,12 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 							: "Workspace is read-only. Exports remain available to authorized members."}
 					</p>
 				)}
-				{path === "/billing" ? (
+				{path === "/lead-forms" ? (
+					<LeadForms
+						tenant={session.tenant_id}
+						member={session.membership_id}
+					/>
+				) : path === "/billing" ? (
 					<Billing tenant={session.tenant_id} />
 				) : path === "/transfers" ? (
 					<Transfers />

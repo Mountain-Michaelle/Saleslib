@@ -41,6 +41,7 @@ import {
 	validationReport,
 } from "@saleslib/core/daily";
 import type { identity } from "@saleslib/core/identity";
+import { list as listForms, manage } from "@saleslib/core/leads";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
@@ -340,6 +341,8 @@ export function identityRoutes(
 			throw e;
 		}
 	});
+	app.get("/lead-forms", (c) => crm(c, listForms));
+	app.post("/lead-forms", (c) => crm(c, manage));
 	app.get("/billing/offers", (c) => crm(c, offers));
 	app.post("/billing/checkout", (c) => crm(c, checkout));
 	for (const command of ["pricing", "renewal", "approve"])
