@@ -17,7 +17,7 @@ import { chromium } from "@playwright/test";
 import { tick } from "@saleslib/core/daily";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { bootstrap } from "../../infra/createsuperuser.ts";
-import { offboard } from "../../infra/offboard.ts";
+import { offboard, preview } from "../../infra/offboard.ts";
 import { activate, verification } from "../../packages/core/identity/signup.ts";
 
 test("Single operator claim, hold, retention, file cleanup and deletion replay", async (t) => {
@@ -32,7 +32,9 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 	process.env.TEST_CSV_DIRECTORY = folder;
 	process.env.SESSION_KEY = randomBytes(32).toString("hex");
 	await db.query(readFileSync("packages/db/seeds/pilot.sql", "utf8"));
-	await ledger.query(readFileSync("infra/ledger.sql", "utf8"));
+	await ledger.query(
+		readFileSync("packages/db/ledger/migrations/0001_recovery.sql", "utf8"),
+	);
 	const email = `${randomUUID()}@example.org`,
 		password = randomBytes(24).toString("hex");
 	await bootstrap(db, email, password);
@@ -171,9 +173,21 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 		),
 	);
 	await ledger.query("INSERT INTO recovery.holds VALUES($1)", [id]);
+	assert.deepEqual(await preview(db, ledger, 30), {
+		dryRun: true,
+		retentionDays: 30,
+		candidates: 1,
+		held: 1,
+	});
 	assert.equal((await offboard(db, ledger, 30)).skipped, 1);
 	assert.ok(existsSync(join(folder, key)));
 	await ledger.query("DELETE FROM recovery.holds WHERE tenant_id=$1", [id]);
+	assert.equal((await preview(db, ledger, 30)).held, 0);
+	assert.equal(
+		(await ledger.query("SELECT FROM recovery.deletions")).rowCount,
+		0,
+	);
+	assert.ok(existsSync(join(folder, key)));
 	assert.equal((await offboard(db, ledger, 30)).purged, 1);
 	assert.ok(!existsSync(join(folder, key)));
 	assert.equal(

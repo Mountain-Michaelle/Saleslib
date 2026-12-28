@@ -69,3 +69,18 @@ jobs:
           CRM_R2_ENDPOINT: ${{ secrets.CRM_R2_ENDPOINT }}
           CRM_R2_ACCESS_KEY_ID: ${{ secrets.CRM_R2_ACCESS_KEY_ID }}
           CRM_R2_SECRET_ACCESS_KEY: ${{ secrets.CRM_R2_SECRET_ACCESS_KEY }}
+      - name: Provision independent recovery ledger and verify restricted logins
+        run: npm run db:provision
+        env:
+          NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}
+          MIGRATOR_PASSWORD: ${{ secrets.MIGRATOR_PASSWORD }}
+          LEDGER_ADMIN_URL: ${{ secrets.LEDGER_ADMIN_URL }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+          OFFBOARD_KEY_VERSION: ${{ vars.OFFBOARD_KEY_VERSION }}
+          OFFBOARD_RETENTION_DAYS: ${{ vars.OFFBOARD_RETENTION_DAYS }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saleslib-render-offboarding
+          path: offboarding.env.age
+          if-no-files-found: error
+          retention-days: 7

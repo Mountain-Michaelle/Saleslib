@@ -95,7 +95,31 @@ export async function offboard(
 		);
 	return { purged, skipped };
 }
+export async function preview(db: Database, ledger: Database, days: number) {
+	if (!Number.isSafeInteger(days) || days < 30)
+		throw Error("OFFBOARD_RETENTION_DAYS must be an integer of at least 30");
+	const rows = await db.query("SELECT crm.purge_candidates($1) tenant_id", [
+		days,
+	]);
+	const holds = await ledger.query(
+		"SELECT count(*)::int held FROM recovery.holds WHERE tenant_id=ANY($1::uuid[])",
+		[rows.rows.map((r) => r.tenant_id)],
+	);
+	return {
+		dryRun: true,
+		retentionDays: days,
+		candidates: rows.rows.length,
+		held: holds.rows[0].held,
+	};
+}
 async function main() {
+	const flags = process.argv.slice(2);
+	if (
+		flags.length > 1 ||
+		flags.some((v) => !["--dry-run", "--replay"].includes(v))
+	)
+		throw Error("Invalid offboarding mode. Use --dry-run to preview.");
+
 	const replay = process.argv.includes("--replay");
 	const key = replay ? "ISOLATED_RESTORE_URL" : "OFFBOARD_URL";
 	if (
@@ -115,6 +139,12 @@ async function main() {
 	const db = connect(process.env[key]),
 		ledger = connect(process.env.DELETION_LEDGER_URL);
 	try {
+		if (flags.includes("--dry-run")) {
+			console.log(
+				await preview(db, ledger, Number(process.env.OFFBOARD_RETENTION_DAYS)),
+			);
+			return;
+		}
 		console.log(
 			await offboard(
 				db,
@@ -130,7 +160,8 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 	main().catch((e) => {
 		console.error(
-			e.message.startsWith("Missing ") ||
+			e.message.startsWith("Invalid offboarding") ||
+				e.message.startsWith("Missing ") ||
 				e.message.startsWith("Replay requires") ||
 				e.message.startsWith("OFFBOARD_")
 				? e.message

@@ -16,6 +16,7 @@ export MIGRATOR_PASSWORD="$(openssl rand -hex 24)%@:"
 export SALES_API_PASSWORD="$(openssl rand -hex 24)'?#"
 export SALES_WORKER_PASSWORD="$(openssl rand -hex 24)"
 node infra/neon.ts --local-rehearsal
+source tests/migrations/provision.sh
 docker exec -i "$db" psql -U postgres -d staging -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 INSERT INTO crm.tenants(name,slug,status,region) VALUES ('Trial','trial','active','eu'),('Existing','existing','active','eu'),('Paused','paused','suspended','eu');
