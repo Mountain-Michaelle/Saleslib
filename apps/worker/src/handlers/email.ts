@@ -26,7 +26,24 @@ export function provider(
 	if (env.EMAIL_PROVIDER !== "resend" || !from || !token)
 		throw Error("Email configuration incomplete");
 	return async (to, event, key, link) => {
-		const subject = messages[event];
+		const claim =
+			event === "auth.verify" && link
+				? new URL(link).searchParams.get("claim")
+				: null;
+		const first = claim === "first",
+			member = claim === "member";
+		const subject = first
+			? "Claim your Saleslib administrator account"
+			: member
+				? "Your Saleslib workspace invitation"
+				: messages[event];
+		const action = first
+			? "Claim administrator access within 24 hours using your setup password"
+			: member
+				? "Accept your workspace invitation within 24 hours"
+				: event === "auth.reset"
+					? "Reset your password within 30 minutes"
+					: "Finish creating your Saleslib workspace within 30 minutes";
 		if (!subject) throw new Rejection(422, "unknown_template");
 		const response = await post("https://api.resend.com/emails", {
 			method: "POST",
@@ -42,7 +59,7 @@ export function provider(
 				to: [to],
 				subject,
 				text: link
-					? `${event === "auth.reset" ? "Reset your password" : "Finish creating your Saleslib workspace"} within 30 minutes: ${link} If you did not request this, ignore this email.`
+					? `${action}.\n\n${link}\n\nIf you did not request this, ignore this email.`
 					: `${subject}. Sign in to Saleslib to review it.`,
 			}),
 		});

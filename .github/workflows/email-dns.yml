@@ -1,0 +1,27 @@
+name: Staging email DNS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Check sender records without sending mail
+        run: npm run email:check
+        env:
+          EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER || 'resend' }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_ORG_DOMAIN: ${{ vars.EMAIL_ORG_DOMAIN }}
+          EMAIL_RETURN_PATH_DOMAIN: ${{ vars.EMAIL_RETURN_PATH_DOMAIN }}
+          EMAIL_DKIM_SELECTOR: ${{ vars.EMAIL_DKIM_SELECTOR }}

@@ -8,6 +8,7 @@
     "test": "bash tests/gate.sh",
     "check": "tsc --noEmit && biome check apps packages tests infra && node packages/db/linter/index.mjs && node --test tests/authz/matrix.ts tests/architecture.mjs tests/security/config.ts tests/security/monitoring.ts",
     "db:check": "node infra/check-db.ts",
+    "email:check": "node infra/email-dns.ts",
     "db:provision": "node infra/provision.ts",
     "build": "npm run build -w @saleslib/web && node tests/performance/budget.mjs"
   },
