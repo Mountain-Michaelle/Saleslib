@@ -111,6 +111,12 @@ test("Authenticator enrollment, recovery and replay prevention", {
 		const r = await page.request.get(ops);
 		assert.equal(r.status(), 200);
 		const list = await r.json();
+		assert.deepEqual(
+			list.traffic.map((s: { group: string }) => s.group),
+			["read", "write", "search", "public"],
+		);
+		assert.ok(list.traffic[1].count > 0);
+		assert.ok(Number(list.ready) >= 0);
 		assert.ok(!JSON.stringify(list).includes("never-display"));
 		return list.jobs.find((j: { id: string }) => j.id === dead);
 	};
@@ -135,6 +141,7 @@ test("Authenticator enrollment, recovery and replay prevention", {
 		),
 	);
 	await page.getByRole("link", { name: "Billing" }).click();
+	await page.getByRole("heading", { name: "API performance" }).waitFor();
 	await page.getByText(/rehearsal ·/).click();
 	const details = page.locator("details").filter({ hasText: "rehearsal" });
 	await details.getByLabel("Job action").selectOption("resolve");

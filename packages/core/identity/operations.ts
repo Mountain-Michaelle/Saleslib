@@ -8,7 +8,7 @@ export async function dashboard(worker: Database) {
 	const {
 		rows: [metrics],
 	} =
-		await worker.query(`SELECT count(*) FILTER(WHERE status='dead') dead,count(*) FILTER(WHERE status='failed') retrying,
+		await worker.query(`SELECT count(*) FILTER(WHERE status IN ('pending','failed') AND available_at<=now()) ready,count(*) FILTER(WHERE status='dead') dead,count(*) FILTER(WHERE status='failed') retrying,
 coalesce(extract(epoch FROM now()-min(available_at) FILTER(WHERE status IN ('pending','failed') AND available_at<=now())),0)::int oldest
 FROM crm.outbox_events WHERE status IN ('pending','failed','dead')`);
 	const { rows: jobs } = await worker.query(

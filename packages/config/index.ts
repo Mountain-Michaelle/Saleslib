@@ -94,6 +94,24 @@ export function readConfig(
 		return true;
 	}
 	validate("APP_ENV");
+	if (
+		service === "worker" &&
+		values.QUEUE_ALERT_SECONDS !== undefined &&
+		!/^[1-9]\d{0,6}$/.test(values.QUEUE_ALERT_SECONDS)
+	)
+		issues.push(
+			"QUEUE_ALERT_SECONDS invalid. Set a positive whole number of seconds up to 9999999.",
+		);
+	if (
+		service === "api" &&
+		values.API_ERROR_ALERT_PERCENT !== undefined &&
+		(!Number.isFinite(Number(values.API_ERROR_ALERT_PERCENT)) ||
+			Number(values.API_ERROR_ALERT_PERCENT) <= 0 ||
+			Number(values.API_ERROR_ALERT_PERCENT) > 100)
+	)
+		issues.push(
+			"API_ERROR_ALERT_PERCENT invalid. Use a percentage greater than 0 and at most 100.",
+		);
 	const staging = values.APP_ENV === "staging";
 	if (service === "api") {
 		if (validate("PORT") && staging && Number(values.PORT) === 0)

@@ -12,7 +12,7 @@ import {
 	verify,
 	verifyStartup,
 } from "@saleslib/db/gateway";
-import { logFailure } from "@saleslib/observability";
+import { logFailure, release, traffic } from "@saleslib/observability";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
@@ -194,6 +194,44 @@ app.onError((error, c) => {
 		);
 	return c.json({ status: "unavailable" }, 503);
 });
+setInterval(() => {
+	const samples = traffic.summary();
+	const waiting = api.waitingCount + worker.waitingCount;
+	console.log(
+		JSON.stringify({
+			...release,
+			actor: "system",
+			event: "api_metrics",
+			samples,
+			connections: api.totalCount + worker.totalCount,
+			waiting,
+		}),
+	);
+	for (const row of samples) {
+		if (
+			row.count >= 20 &&
+			(100 * row.failed) / row.count >=
+				Number(process.env.API_ERROR_ALERT_PERCENT)
+		)
+			console.error(
+				JSON.stringify({
+					...release,
+					actor: "system",
+					alert: "api_error_rate",
+					...row,
+				}),
+			);
+	}
+	if (waiting > 0)
+		console.error(
+			JSON.stringify({
+				...release,
+				actor: "system",
+				alert: "database_pool_wait",
+				waiting,
+			}),
+		);
+}, 60000).unref();
 const server = serve(
 	{ fetch: app.fetch, hostname: config.hostname, port: config.PORT },
 	({ port }) => {

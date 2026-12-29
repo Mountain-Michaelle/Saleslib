@@ -6,8 +6,8 @@ import { Button, Field, Select } from "../../shared/ui/index.tsx";
 export default function Operations({ tenant }: { tenant: string }) {
 	const { data, error, refetch } = useQuery({
 		queryKey: [tenant, "job-metadata"],
-		queryFn: async () =>
-			queue.parse((await request("operations", {}, tenant)).data),
+		queryFn: async ({ signal }) =>
+			queue.parse((await request("operations", { signal }, tenant)).data),
 		refetchInterval: 30000,
 		retry: false,
 	});
@@ -22,7 +22,42 @@ export default function Operations({ tenant }: { tenant: string }) {
 	if (!data) return <p role="status">Loading queue…</p>;
 	return (
 		<section className="border p-5 grid gap-4 rounded-xl">
+			{data.traffic && (
+				<div className="grid gap-2">
+					<h3 className="font-semibold">API performance</h3>
+					<p className="text-sm">
+						This instance · Last 5 minutes · Up to 4,096 requests per group
+					</p>
+					<div className="overflow-x-auto">
+						<table className="w-full text-sm text-right tabular-nums">
+							<thead>
+								<tr>
+									<th className="text-left">Traffic</th>
+									<th>Requests</th>
+									<th>5xx</th>
+									<th>p95</th>
+									<th>p99</th>
+								</tr>
+							</thead>
+							<tbody>
+								{data.traffic.map((r) => (
+									<tr key={r.group} className="border-t">
+										<th scope="row" className="capitalize text-left py-2">
+											{r.group}
+										</th>
+										<td>{r.count}</td>
+										<td>{r.failed}</td>
+										<td>{r.p95 === null ? "—" : `${r.p95} ms`}</td>
+										<td>{r.p99 === null ? "—" : `${r.p99} ms`}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			)}
 			<h3 className="font-semibold">Worker queue</h3>
+			{data.ready !== undefined && <p>{data.ready} ready to run</p>}
 			<dl className="grid grid-cols-3 gap-3">
 				{[
 					["Dead jobs", data.dead],

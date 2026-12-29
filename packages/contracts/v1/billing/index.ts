@@ -44,6 +44,18 @@ export const decision = z.strictObject({
 	dead_at: z.iso.datetime(),
 });
 export const queue = z.object({
+	ready: z.optional(z.coerce.number()),
+	traffic: z.optional(
+		z.array(
+			z.object({
+				group: z.enum(["read", "write", "search", "public"]),
+				count: z.number(),
+				failed: z.number(),
+				p95: z.nullable(z.number()),
+				p99: z.nullable(z.number()),
+			}),
+		),
+	),
 	dead: z.coerce.number(),
 	retrying: z.coerce.number(),
 	oldest: z.coerce.number(),

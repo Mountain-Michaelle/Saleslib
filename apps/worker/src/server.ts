@@ -21,7 +21,16 @@ count(*) FILTER(WHERE status='failed') AS retrying,
 count(*) FILTER(WHERE status IN ('pending','failed') AND available_at<=now()) AS ready,
 coalesce(extract(epoch FROM now()-min(available_at) FILTER(WHERE status IN ('pending','failed') AND available_at<=now())),0)::int AS oldest_seconds
 FROM crm.outbox_events WHERE status IN ('pending','failed','dead')`);
-	console.log(JSON.stringify({ queue: metrics }));
+	console.log(JSON.stringify({ actor: "system", queue: metrics }));
+	if (metrics.oldest_seconds >= Number(process.env.QUEUE_ALERT_SECONDS))
+		console.error(
+			JSON.stringify({
+				actor: "system",
+				alert: "queue_backlog",
+				ready: metrics.ready,
+				oldest_seconds: metrics.oldest_seconds,
+			}),
+		);
 }
 for (const signal of ["SIGINT", "SIGTERM"])
 	process.on(signal, () => {

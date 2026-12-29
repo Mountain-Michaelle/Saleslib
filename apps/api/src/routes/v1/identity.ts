@@ -43,7 +43,7 @@ import {
 } from "@saleslib/core/daily";
 import type { identity } from "@saleslib/core/identity";
 import { list as listForms, manage } from "@saleslib/core/leads";
-import { release } from "@saleslib/observability";
+import { release, traffic } from "@saleslib/observability";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
@@ -337,7 +337,9 @@ export function identityRoutes(
 			);
 			if (!out) return deny(c, 403, "forbidden");
 			c.header("X-Tenant-Id", out.tenant);
-			return c.json(out.data);
+			return c.json(
+				write ? out.data : { ...out.data, traffic: traffic.summary() },
+			);
 		} catch (e) {
 			if (e instanceof Rejection) return deny(c, e.status, e.message);
 			throw e;
