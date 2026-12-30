@@ -17,7 +17,7 @@ import { chromium } from "@playwright/test";
 import { tick } from "@saleslib/core/daily";
 import { processMaintenance } from "@saleslib/core/maintenance";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
-import { bootstrap } from "../../infra/createsuperuser.ts";
+import { bootstrap, firstAdminStatus } from "../../infra/createsuperuser.ts";
 import { offboard, preview } from "../../infra/offboard.ts";
 import { activate, verification } from "../../packages/core/identity/signup.ts";
 
@@ -38,7 +38,9 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 	);
 	const email = `${randomUUID()}@example.org`,
 		password = randomBytes(24).toString("hex");
+	assert.equal(await firstAdminStatus(db), "available");
 	await bootstrap(db, email, password);
+	assert.equal(await firstAdminStatus(db), "pending");
 	await assert.rejects(bootstrap(db, `${randomUUID()}@example.org`, password));
 	const row = (
 		await db.query(
@@ -90,6 +92,7 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 	await page.locator("input[type=password]").fill(password);
 	await page.getByRole("button", { name: "Claim access" }).click();
 	await page.waitForURL(`${base}/sign-in`);
+	assert.equal(await firstAdminStatus(db), "active");
 	assert.equal(await activate(api, input, "127.0.0.1"), 400);
 	assert.equal(
 		(

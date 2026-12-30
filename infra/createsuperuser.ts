@@ -64,7 +64,67 @@ export async function bootstrap(
 		);
 	});
 }
+export async function firstAdminStatus(db: Database) {
+	const {
+		rows: [state],
+	} = await db.query(`SELECT CASE
+ WHEN EXISTS(SELECT FROM crm.operators) THEN 'active'
+ WHEN EXISTS(SELECT FROM crm.pilot_access WHERE bootstrap AND (expires_at<=now() OR used_at IS NOT NULL)) THEN 'reserved - review required'
+ WHEN EXISTS(SELECT FROM crm.pilot_access WHERE bootstrap) THEN 'pending'
+ ELSE 'available' END AS status`);
+	return state.status as string;
+}
+
+async function staging(claim: boolean) {
+	const env = process.env;
+	let phase = "GitHub Actions on main";
+	try {
+		if (env.GITHUB_ACTIONS !== "true" || env.GITHUB_REF !== "refs/heads/main")
+			throw Error();
+		phase = "NEON_ADMIN_URL and MIGRATOR_PASSWORD";
+		const url = new URL(env.NEON_ADMIN_URL ?? "");
+		if (
+			!/^ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech$/.test(url.hostname) ||
+			!env.MIGRATOR_PASSWORD
+		)
+			throw Error();
+		url.hostname = url.hostname.replace(/-pooler\./, ".");
+		url.username = "migrator";
+		url.password = encodeURIComponent(env.MIGRATOR_PASSWORD);
+		const db = connect(url.href);
+		try {
+			phase = "Neon migration role and schema";
+			const status = await firstAdminStatus(db);
+			console.log("First administrator status", status);
+			if (!claim) return;
+			phase = "first administrator already reserved";
+			if (status !== "available") throw Error();
+			phase = "FIRST_ADMIN_EMAIL";
+			const email = credentials.shape.email.parse(env.FIRST_ADMIN_EMAIL);
+			phase = "FIRST_ADMIN_PASSWORD (12 to 128 strong characters)";
+			const password = activation.shape.password.parse(
+				env.FIRST_ADMIN_PASSWORD,
+			);
+			if (weak(password)) throw Error();
+			phase = "SESSION_KEY (same 64 hex characters as Render)";
+			if (!/^[0-9a-f]{64}$/i.test(env.SESSION_KEY ?? "")) throw Error();
+			phase = "account availability and bootstrap transaction";
+			await bootstrap(db, email, password);
+			console.log(
+				"Claim queued. Open the email within 24 hours and enroll MFA.",
+			);
+		} finally {
+			await db.end();
+		}
+	} catch {
+		console.error("Staging setup failed. Check", phase);
+		process.exitCode = 1;
+	}
+}
+
 async function main() {
+	if (process.argv[2] === "--staging-check") return staging(false);
+	if (process.argv[2] === "--staging-claim") return staging(true);
 	if (
 		!process.stdin.isTTY ||
 		!process.env.MIGRATOR_URL ||

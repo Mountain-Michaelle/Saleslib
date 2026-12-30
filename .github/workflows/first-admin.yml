@@ -1,0 +1,36 @@
+name: Staging first administrator
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Check status or queue the one-time claim for the configured staging administrator
+        options: [check, claim]
+        default: check
+        required: true
+permissions:
+  contents: read
+concurrency: staging-first-admin
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Run guarded staging setup
+        run: npm run createsuperuser -- "--staging-$OPERATION"
+        env:
+          OPERATION: ${{ inputs.operation }}
+          NEON_ADMIN_URL: ${{ secrets.NEON_ADMIN_URL }}
+          MIGRATOR_PASSWORD: ${{ secrets.MIGRATOR_PASSWORD }}
+          FIRST_ADMIN_EMAIL: ${{ secrets.FIRST_ADMIN_EMAIL }}
+          FIRST_ADMIN_PASSWORD: ${{ inputs.operation == 'claim' && secrets.FIRST_ADMIN_PASSWORD || '' }}
+          SESSION_KEY: ${{ inputs.operation == 'claim' && secrets.SESSION_KEY || '' }}
