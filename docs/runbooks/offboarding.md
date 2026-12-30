@@ -15,6 +15,23 @@ umask 077
 age -d -i /path/to/staging.key -o .env.offboarding offboarding.env.age
 ```
 
+On Windows, extract the ZIP before decryption. Use a private folder with age installed. The following PowerShell example assumes the original age identity is named staging.key. Adjust the paths to the actual files. PowerShell does not use a trailing backslash for line continuation.
+
+```powershell
+Get-ChildItem -Force | Select-Object Name,Length
+$key = (Get-Item -LiteralPath '.\staging.key' -ErrorAction Stop).FullName
+$archive = (Get-Item -LiteralPath '.\offboarding.env.age' -ErrorAction Stop).FullName
+age-keygen -y "$key"
+```
+
+The last command derives the public recipient locally. Compare it with AGE_RECIPIENT in the staging environment. If it fails, check for a hidden .txt extension, a directory with the same name, or a file containing only the public recipient. Use the original private identity. Never paste its contents into a ticket. If the public recipient matches, use a fresh destination.
+
+```powershell
+if (Test-Path -LiteralPath '.\.env.offboarding') { throw 'Choose a new output filename first.' }
+age -d -i "$key" -o .\.env.offboarding "$archive"
+if ($LASTEXITCODE -ne 0) { throw 'Decryption failed.' }
+```
+
 Import both entries into the dedicated Render Cron Job via Environment → Add from .env. Remove the plaintext file after import. Never upload the private identity or share the decrypted file. Rerun Guardrails to regenerate an expired artifact.
 
 The two passwords are derived separately with HKDF-SHA256 from the high-entropy MIGRATOR_PASSWORD secret, the target host and database, role name and OFFBOARD_KEY_VERSION (default 1). Changing those inputs requires coordinated rotation. Normal runs never reset existing passwords. For rotation, pause scheduling, increment OFFBOARD_KEY_VERSION in staging and use a trusted operator shell with the matching secrets and version to run `npm run db:provision -- --rotate`. Refresh both Render credentials, verify the preview and resume scheduling. If interrupted, rerun with the same version. Each database transaction is independent.
