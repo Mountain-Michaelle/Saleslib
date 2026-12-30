@@ -38,6 +38,16 @@ The two passwords are derived separately with HKDF-SHA256 from the high-entropy 
 
 Only the designated ledger administrator should insert or release holds in recovery.holds. Verify the hold committed before relying on it. A hold cannot undo a deletion already underway. Use direct connections for ledger operations because legal holds use session-level locking.
 
+## Use an external HTTP scheduler
+
+After migration 0016, set OFFBOARD_CRON_TOKEN on the API to 32 random bytes encoded as 64 hex characters. Keep this token separate from other secrets. Without it the route is disabled.
+
+On a single Render web service set OFFBOARD_RUNNER=api, OFFBOARD_MODE=preview and OFFBOARD_RETENTION_DAYS=30. Supply the direct OFFBOARD_URL and DELETION_LEDGER_URL from the decrypted artifact on this service. If using a separate worker instead, set OFFBOARD_RUNNER=worker and the restricted URLs and mode on that worker only. Keep the existing WORKER_URL and CRM R2 configuration. Restart after saving.
+
+Schedule an empty HTTPS POST to /internal/v1/cron/offboarding on the API at 04:00 UTC daily. Set the Authorization header to Bearer followed by a space and the token. Enable certificate verification and disable redirects. Never put secrets in the URL or give database credentials to the scheduler. Disable any duplicate command-line schedule.
+
+Test once and inspect the runner logs for offboarding.completed with dryRun true. HTTP 202 indicates queued or running work. A repeat request that UTC day returns 200 after completion. A second trigger five minutes later can help wake a sleeping service. A sleeping service cannot process jobs until awake. Investigate 503 or persistent 202 in runner logs. The scheduler cannot set mode or select workspaces.
+
 ## Schedule a restricted job
 
 Create a Render Cron Job from main in the database region. Use Node 24, build with `npm ci`, start with `npm run offboard -- --dry-run` daily and enable failure alerts. Configure OFFBOARD_URL for the restricted CRM login, DELETION_LEDGER_URL, OFFBOARD_RETENTION_DAYS (an approved whole number of days at least 30), CRM_R2_ENDPOINT, CRM_R2_BUCKET, CRM_R2_ACCESS_KEY_ID and CRM_R2_SECRET_ACCESS_KEY. Scope storage permissions to transfer objects. Keep backup credentials separate. Use the same command under a Hetzner scheduler after migration.

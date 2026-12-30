@@ -15,6 +15,7 @@ import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { chromium } from "@playwright/test";
 import { tick } from "@saleslib/core/daily";
+import { processMaintenance } from "@saleslib/core/maintenance";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { bootstrap } from "../../infra/createsuperuser.ts";
 import { offboard, preview } from "../../infra/offboard.ts";
@@ -57,6 +58,8 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 		await activate(api, { ...input, password: randomUUID() }, "127.0.0.1"),
 		400,
 	);
+	const cronToken = randomBytes(32).toString("hex");
+	process.env.OFFBOARD_CRON_TOKEN = cronToken;
 	const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
 		stdio: ["ignore", "pipe", "inherit"],
 	});
@@ -179,6 +182,58 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 		candidates: 1,
 		held: 1,
 	});
+	const endpoint = `${base}/internal/v1/cron/offboarding`;
+	const headers = { Authorization: `Bearer ${cronToken}` };
+	assert.equal((await page.request.post(endpoint)).status(), 401);
+	assert.equal(
+		(
+			await page.request.post(endpoint, {
+				headers: { Authorization: `Bearer ${randomBytes(32).toString("hex")}` },
+			})
+		).status(),
+		401,
+	);
+	assert.equal(
+		(await page.request.post(`${endpoint}?live=1`, { headers })).status(),
+		400,
+	);
+	assert.equal(
+		(
+			await page.request.post(endpoint, { headers, data: { mode: "live" } })
+		).status(),
+		400,
+	);
+	assert.equal((await page.request.get(endpoint, { headers })).status(), 404);
+	await assert.rejects(api.query("SELECT crm.claim_offboarding()"));
+	await assert.rejects(worker.query("SELECT crm.schedule_offboarding()"));
+	assert.equal(
+		(await db.query("SELECT FROM crm.maintenance_outbox")).rowCount,
+		0,
+	);
+	const responses = await Promise.all([
+		page.request.post(endpoint, { headers }),
+		page.request.post(endpoint, { headers }),
+	]);
+	assert.ok(responses.every((r) => r.status() === 202));
+	assert.equal(
+		(await db.query("SELECT FROM crm.maintenance_outbox")).rowCount,
+		1,
+	);
+	const results = await Promise.all([
+		processMaintenance(worker, db, ledger, 30, "preview"),
+		processMaintenance(worker, db, ledger, 30, "preview"),
+	]);
+	assert.equal(results.filter(Boolean).length, 1);
+	assert.deepEqual(results.find(Boolean), {
+		dryRun: true,
+		retentionDays: 30,
+		candidates: 1,
+		held: 1,
+	});
+	assert.deepEqual(
+		await (await page.request.post(endpoint, { headers })).json(),
+		{ state: "completed" },
+	);
 	assert.equal((await offboard(db, ledger, 30)).skipped, 1);
 	assert.ok(existsSync(join(folder, key)));
 	await ledger.query("DELETE FROM recovery.holds WHERE tenant_id=$1", [id]);

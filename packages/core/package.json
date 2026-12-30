@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./maintenance": "./maintenance/index.ts",
 		"./leads": "./leads/index.ts",
 		"./billing": "./billing/index.ts",
 		"./daily": "./daily/index.ts",

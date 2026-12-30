@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { startup } from "@saleslib/config";
 import { routePending, stripeProvider } from "@saleslib/core/billing";
 import { tick } from "@saleslib/core/daily";
+import { startMaintenance } from "@saleslib/core/maintenance";
 import { connect, databaseOptions, verifyStartup } from "@saleslib/db/gateway";
 import { provider } from "./handlers/email.ts";
 
@@ -12,6 +13,7 @@ const send = provider(process.env);
 const api = connect(process.env.API_URL),
 	worker = connect(process.env.WORKER_URL);
 let stopping = false;
+const stopMaintenance = startMaintenance(worker, "worker");
 let nextReport = 0;
 async function report() {
 	const {
@@ -52,5 +54,6 @@ try {
 		}
 	}
 } finally {
+	await stopMaintenance();
 	await Promise.all([api.end(), worker.end()]);
 }

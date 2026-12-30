@@ -66,7 +66,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_constraint k ON k.conrelid=c.oid
  WHERE c.relnamespace='crm'::regnamespace AND k.contype='f'
- AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('mfa_credentials','mfa_backup_codes','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits'))
+ AND k.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace='crm'::regnamespace AND relname NOT IN ('mfa_credentials','mfa_backup_codes','maintenance_outbox','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits'))
  AND NOT (k.confrelid='crm.tenants'::regclass AND pg_get_constraintdef(k.oid) IN ('FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id)','FOREIGN KEY (tenant_id) REFERENCES crm.tenants(tenant_id) ON DELETE RESTRICT'))
  AND NOT (c.relname='sessions' AND pg_get_constraintdef(k.oid)='FOREIGN KEY (user_id, active_membership_id) REFERENCES crm.memberships(user_id, id)')
  AND (k.conkey[1] IS DISTINCT FROM (SELECT attnum FROM pg_attribute WHERE attrelid=c.oid AND attname='tenant_id')
@@ -74,7 +74,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR cardinality(k.conkey)<2 OR NOT k.convalidated))
  AND NOT EXISTS (
  SELECT FROM pg_class c JOIN pg_index i ON i.indrelid=c.oid
- WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('mfa_credentials','mfa_backup_codes','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits')
+ WHERE c.relnamespace='crm'::regnamespace AND c.relname NOT IN ('mfa_credentials','mfa_backup_codes','maintenance_outbox','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits')
  AND NOT (c.relname='lead_forms' AND i.indisunique AND i.indisvalid AND i.indnatts=1 AND pg_get_indexdef(i.indexrelid,1,true)='public_key')
  AND NOT (c.relname='tenants' AND i.indisunique AND pg_get_indexdef(i.indexrelid,1,true)='lower(slug)' AND i.indisvalid)
  AND NOT (c.relname='outbox_events' AND i.indisvalid AND i.indnatts=2 AND pg_get_indexdef(i.indexrelid,1,true)='status' AND pg_get_indexdef(i.indexrelid,2,true)='available_at')
@@ -91,11 +91,11 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR (c.relname='probes' AND a.grantee='sales_worker'::regrole AND a.privilege_type<>'SELECT')))
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE c.relnamespace='crm'::regnamespace
- AND c.relname IN ('offboarding_routes','lead_routes','pilot_access','operators','teams','team_members','invitations','tenants','memberships','audit_events','sessions','users','security_events','login_limits')
+ AND c.relname IN ('maintenance_outbox','offboarding_routes','lead_routes','pilot_access','operators','teams','team_members','invitations','tenants','memberships','audit_events','sessions','users','security_events','login_limits')
  AND (has_any_column_privilege('sales_worker',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
  OR has_table_privilege('sales_worker',c.oid,'DELETE,TRUNCATE,TRIGGER')
  OR has_table_privilege('sales_api',c.oid,'DELETE,TRUNCATE,TRIGGER')
- OR (c.relname='invitations' AND has_any_column_privilege('sales_api',c.oid,'SELECT'))
+ OR (c.relname='maintenance_outbox' AND has_any_column_privilege('sales_api',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) OR (c.relname='invitations' AND has_any_column_privilege('sales_api',c.oid,'SELECT'))
  OR (c.relname IN ('teams','team_members','invitations') AND has_any_column_privilege('sales_api',c.oid,'INSERT,UPDATE,REFERENCES'))
  OR (c.relname IN ('audit_events','security_events','memberships','tenants') AND has_any_column_privilege('sales_api',c.oid,'UPDATE'))
  OR (c.relname IN ('memberships','tenants','users') AND has_any_column_privilege('sales_api',c.oid,'INSERT'))))
@@ -142,10 +142,10 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR (c.relname='teams' AND a.attname IN ('tenant_id','id','deleted_at'))
  OR (c.relname='team_members' AND a.attname IN ('tenant_id','team_id','membership_id')))))))
  AND (SELECT array_agg(version) FROM crm.schema_version)=
- CASE WHEN to_regclass('crm.problem_reports') IS NULL THEN ARRAY[13] WHEN to_regprocedure('crm.claim_check(bytea)') IS NULL THEN ARRAY[14] ELSE ARRAY[15] END
+ CASE WHEN to_regclass('crm.problem_reports') IS NULL THEN ARRAY[13] WHEN to_regprocedure('crm.claim_check(bytea)') IS NULL THEN ARRAY[14] WHEN to_regclass('crm.maintenance_outbox') IS NULL THEN ARRAY[15] ELSE ARRAY[16] END
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
- AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('mfa_credentials','mfa_backup_codes','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (
+ AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('mfa_credentials','mfa_backup_codes','maintenance_outbox','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (
  NOT relrowsecurity OR NOT relforcerowsecurity
  OR NOT EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid AND contype='p'
  AND pg_get_constraintdef(k.oid)=CASE

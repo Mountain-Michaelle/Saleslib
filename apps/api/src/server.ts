@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -6,6 +7,10 @@ import { receive, stripeProvider } from "@saleslib/core/billing";
 import { feedback } from "@saleslib/core/daily";
 import { identity, TenantLimit } from "@saleslib/core/identity";
 import { capture } from "@saleslib/core/leads";
+import {
+	scheduleOffboarding,
+	startMaintenance,
+} from "@saleslib/core/maintenance";
 import {
 	connect,
 	databaseOptions,
@@ -44,6 +49,31 @@ app.use(
 		},
 	}),
 );
+const cronToken = process.env.OFFBOARD_CRON_TOKEN;
+if (cronToken !== undefined && !/^[a-f0-9]{64}$/i.test(cronToken))
+	throw Error("OFFBOARD_CRON_TOKEN must be 64 random hexadecimal characters");
+const stopMaintenance = startMaintenance(worker, "api");
+app.post("/internal/v1/cron/offboarding", async (c) => {
+	if (!cronToken) return c.notFound();
+	const supplied = Buffer.from(c.req.header("Authorization") ?? "");
+	const expected = Buffer.from(`Bearer ${cronToken}`);
+	if (
+		supplied.length !== expected.length ||
+		!timingSafeEqual(supplied, expected)
+	)
+		return c.json({ error: "unauthorized" }, 401);
+	if (
+		new URL(c.req.url).search ||
+		c.req.header("transfer-encoding") ||
+		Number(c.req.header("content-length") ?? 0) !== 0
+	)
+		return c.json({ error: "empty_request_required" }, 400);
+	const state = await scheduleOffboarding(api);
+	return c.json(
+		{ state },
+		state === "failed" ? 503 : state === "completed" ? 200 : 202,
+	);
+});
 app.route("/", health(check));
 const root = "apps/web/dist";
 app.route("/", statusPage(check));
@@ -243,6 +273,7 @@ const server = serve(
 for (const signal of ["SIGINT", "SIGTERM"])
 	process.once(signal, () =>
 		server.close(async () => {
+			await stopMaintenance();
 			await Promise.all([api.end(), worker.end()]);
 		}),
 	);
