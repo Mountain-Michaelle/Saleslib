@@ -138,3 +138,34 @@ test("Sender DNS preflight joins split records, checks alignment and rejects dup
 	];
 	assert.equal((await checkMail(env, dns)).length, 3);
 });
+test("Root-domain Resend sender checks DKIM, SPF, DMARC and the exact Forge MX", async () => {
+	const { checkMail } = await import("../../infra/email-dns.ts");
+	const env = {
+		EMAIL_PROVIDER: "resend",
+		EMAIL_FROM: "saleslib@dodumo.com",
+		EMAIL_ORG_DOMAIN: "dodumo.com",
+		EMAIL_DKIM_SELECTOR: "resend",
+		EMAIL_RETURN_PATH_DOMAIN: "send.dodumo.com",
+	};
+	const records: Record<string, string[][]> = {
+		"send.dodumo.com": [["v=spf1 include:_spf.forge.rmta.net ~all"]],
+		"resend._domainkey.dodumo.com": [
+			[`v=DKIM1; k=ed25519; p=${Buffer.alloc(32, 2).toString("base64")}`],
+		],
+		"_dmarc.dodumo.com": [["v=DMARC1; p=none; aspf=r"]],
+	};
+	let exchange = "feedback.forge.rmta.net.";
+	const dns = {
+		resolveTxt: async (name: string) => records[name] ?? [],
+		resolveMx: async () => [{ priority: 10, exchange }],
+	};
+	assert.deepEqual(await checkMail(env, dns), []);
+	exchange = "feedback.forge.rmta.net.invalid";
+	assert.deepEqual(await checkMail(env, dns), [
+		"Check Resend MX at send.dodumo.com",
+	]);
+	assert.match(
+		(await checkMail({ ...env, EMAIL_FROM: "sender@fakedodumo.com" }, dns))[0],
+		/EMAIL_FROM/,
+	);
+});

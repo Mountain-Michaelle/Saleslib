@@ -21,6 +21,7 @@ import { logFailure, release, traffic } from "@saleslib/observability";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
+import { startEmailWorker } from "./email-worker.ts";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
 import { statusPage } from "./routes/status.ts";
@@ -273,6 +274,7 @@ setInterval(() => {
 			}),
 		);
 }, 60000).unref();
+const stopEmail = startEmailWorker();
 const server = serve(
 	{ fetch: app.fetch, hostname: config.hostname, port: config.PORT },
 	({ port }) => {
@@ -284,7 +286,7 @@ const server = serve(
 for (const signal of ["SIGINT", "SIGTERM"])
 	process.once(signal, () =>
 		server.close(async () => {
-			await stopMaintenance();
+			await Promise.all([stopEmail(), stopMaintenance()]);
 			await Promise.all([api.end(), worker.end()]);
 		}),
 	);

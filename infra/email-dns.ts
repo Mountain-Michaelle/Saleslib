@@ -64,8 +64,8 @@ export async function checkMail(
 		EMAIL_DKIM_SELECTOR: selector,
 		EMAIL_RETURN_PATH_DOMAIN: bounce,
 	} = parsed.data;
-	if (!org.includes(".") || !sender.endsWith(`.${org}`))
-		return ["EMAIL_FROM must use a sending subdomain of EMAIL_ORG_DOMAIN"];
+	if (!org.includes(".") || (sender !== org && !sender.endsWith(`.${org}`)))
+		return ["EMAIL_FROM must use EMAIL_ORG_DOMAIN or its subdomain"];
 	if (bounce !== org && !bounce.endsWith(`.${org}`))
 		return ["EMAIL_RETURN_PATH_DOMAIN must align with EMAIL_ORG_DOMAIN"];
 	const issues: string[] = [];
@@ -97,7 +97,7 @@ export async function checkMail(
 	let policies = (await txt(`_dmarc.${sender}`)).filter((s) =>
 		/^v=DMARC1\s*;/i.test(s),
 	);
-	if (!policies.length) {
+	if (!policies.length && sender !== org) {
 		scope = org;
 		policies = (await txt(`_dmarc.${org}`)).filter((s) =>
 			/^v=DMARC1\s*;/i.test(s),
@@ -115,7 +115,9 @@ export async function checkMail(
 		try {
 			if (
 				!(await dns.resolveMx(bounce)).some((x) =>
-					/^feedback-smtp\.[a-z0-9-]+\.amazonses\.com\.?$/i.test(x.exchange),
+					/^(?:feedback-smtp\.[a-z0-9-]+\.amazonses\.com|feedback\.forge\.rmta\.net)\.?$/i.test(
+						x.exchange,
+					),
 				)
 			)
 				issues.push(`Check Resend MX at ${bounce}`);

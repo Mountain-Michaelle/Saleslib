@@ -27,7 +27,7 @@ export async function enqueue(
 		[t, type, key, payload, when],
 	);
 }
-export async function claim(worker: Database) {
+export async function claim(worker: Database, emailOnly = false) {
 	const token = randomUUID();
 	const {
 		rows: [job],
@@ -35,11 +35,12 @@ export async function claim(worker: Database) {
 		`WITH next AS (
  SELECT tenant_id,id FROM crm.outbox_events q
  WHERE ((status IN ('pending','failed') AND available_at<=now()) OR (status='claimed' AND lease_until<now()))
+ AND (NOT $2::boolean OR type IN ('auth.verify','auth.reset','auth.security','email.send'))
  AND (type NOT LIKE 'csv.%' OR q.id=(SELECT b.id FROM crm.outbox_events b WHERE b.tenant_id=q.tenant_id AND b.type LIKE 'csv.%' AND ((b.status IN ('pending','failed') AND b.available_at<=now()) OR (b.status='claimed' AND b.lease_until<now())) ORDER BY b.available_at,b.id LIMIT 1))
  AND (type NOT LIKE 'csv.%' OR NOT EXISTS(SELECT FROM crm.outbox_events b WHERE b.tenant_id=q.tenant_id AND b.type LIKE 'csv.%' AND b.status='claimed' AND b.lease_until>now()))
  ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
 ) UPDATE crm.outbox_events q SET status='claimed',claimed_by=$1,lease_until=now()+interval '2 minutes',attempts=attempts+1 FROM next n WHERE q.tenant_id=n.tenant_id AND q.id=n.id RETURNING q.id,q.tenant_id,q.type,q.attempts,q.max_attempts,q.claimed_by,q.schema_version`,
-		[token],
+		[token, emailOnly],
 	);
 	return job;
 }
@@ -86,8 +87,9 @@ export async function processOne(
 	worker: Database,
 	api: Database,
 	run: (j: Job, payload: Record<string, string>) => Promise<void>,
+	emailOnly = false,
 ) {
-	const j = await claim(worker);
+	const j = await claim(worker, emailOnly);
 	if (!j) return false;
 	const renewal = setInterval(() => {
 		void worker

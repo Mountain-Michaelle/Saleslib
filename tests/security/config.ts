@@ -141,3 +141,23 @@ test("API and worker startup report all actionable issues and redact credentials
 		);
 	}
 });
+test("Staging email child requires delivery settings without access to object storage", () => {
+	const sender = {
+		APP_ENV: "staging",
+		EMAIL_PROVIDER: "resend",
+		EMAIL_FROM: "sender@example.org",
+		RESEND_API_KEY: "test",
+		SESSION_KEY: "a".repeat(64),
+		ALLOWED_ORIGINS: "https://example.org",
+	};
+	assert.doesNotThrow(() => readConfig(sender, "email"));
+	for (const key of Object.keys(sender).slice(1))
+		assert.throws(
+			() => readConfig({ ...sender, [key]: undefined }, "email"),
+			new RegExp(key === "RESEND_API_KEY" ? "EMAIL_API_KEY" : key),
+		);
+	assert.throws(
+		() => readConfig({ ...sender, EMAIL_RUNNER: "invalid" }, "email"),
+		/EMAIL_RUNNER/,
+	);
+});

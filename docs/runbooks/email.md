@@ -1,6 +1,14 @@
 # Check transactional mail
 
-Use a dedicated sending subdomain verified in the provider dashboard. In GitHub → Settings → Environments → staging → Environment variables, enter the following public configuration using the records assigned by the provider. Replace the example values.
+## Render staging
+
+With APP_ENV=staging and EMAIL_PROVIDER=resend, the API starts a supervised email process under the existing start command. Look for email_worker.ready in service logs. The sender uses EMAIL_FROM, RESEND_API_KEY, SESSION_KEY and the first HTTPS origin in ALLOWED_ORIGINS. Set RESEND_WEBHOOK_SECRET on the API for signed email.bounced and email.complained events at /public/v1/webhooks/resend. Keep link tracking disabled for verification links.
+
+The child uses one connection per runtime pool. It processes auth.verify, auth.reset, auth.security and email.send. Jobs remain queued during host sleep. A separate full worker is still needed for notification generation, transfers and billing. When deploying a full worker with the same sender settings and session key, set EMAIL_RUNNER=worker on the API to disable its child. The offboarding schedule is independent.
+
+## Sender verification
+
+Prefer a dedicated verified sending subdomain for production. Staging also accepts a verified organizational domain. For the current staging sender use saleslib@dodumo.com, organization dodumo.com, return path send.dodumo.com and selector resend. In GitHub → Settings → Environments → staging → Environment variables, enter the following public configuration using the records assigned by the provider. Replace the example values.
 
 | Variable | Example | Source |
 | --- | --- | --- |

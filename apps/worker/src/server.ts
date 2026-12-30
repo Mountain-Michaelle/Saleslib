@@ -6,14 +6,21 @@ import { startMaintenance } from "@saleslib/core/maintenance";
 import { connect, databaseOptions, verifyStartup } from "@saleslib/db/gateway";
 import { provider } from "./handlers/email.ts";
 
-startup("worker", databaseOptions);
+const emailOnly = process.argv.includes("--email-only");
+startup(emailOnly ? "email" : "worker", databaseOptions);
 
-const payment = stripeProvider();
+const payment = emailOnly ? undefined : stripeProvider();
 const send = provider(process.env);
 const api = connect(process.env.API_URL),
 	worker = connect(process.env.WORKER_URL);
 let stopping = false;
-const stopMaintenance = startMaintenance(worker, "worker");
+const stopMaintenance = emailOnly
+	? async () => {}
+	: startMaintenance(worker, "worker");
+if (emailOnly)
+	process.once("disconnect", () => {
+		stopping = true;
+	});
 let nextReport = 0;
 async function report() {
 	const {
@@ -40,14 +47,23 @@ for (const signal of ["SIGINT", "SIGTERM"])
 	});
 try {
 	await verifyStartup(api, worker);
+	if (emailOnly)
+		console.log(
+			JSON.stringify({
+				actor: "system",
+				event: "email_worker.ready",
+				provider: "resend",
+			}),
+		);
 	while (!stopping) {
 		try {
-			if (Date.now() >= nextReport) {
+			if (!emailOnly && Date.now() >= nextReport) {
 				nextReport = Date.now() + 60000;
 				await report();
 				if (payment) await routePending(api, payment);
 			}
-			if (!(await tick(worker, api, send, payment))) await delay(1000);
+			if (!(await tick(worker, api, send, payment, emailOnly)))
+				await delay(1000);
 		} catch {
 			console.error("Queue connection unavailable");
 			await delay(5000);
@@ -56,4 +72,5 @@ try {
 } finally {
 	await stopMaintenance();
 	await Promise.all([api.end(), worker.end()]);
+	if (emailOnly && process.connected) process.disconnect();
 }

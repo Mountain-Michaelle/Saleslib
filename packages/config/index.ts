@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-type Service = "api" | "worker";
+type Service = "api" | "worker" | "email";
 type Environment = NodeJS.ProcessEnv;
 const nonempty = z.string().trim().min(1);
 const hexKey = z.hex().length(64);
@@ -95,6 +95,13 @@ export function readConfig(
 	}
 	validate("APP_ENV");
 	if (
+		values.EMAIL_RUNNER !== undefined &&
+		!["api", "worker"].includes(values.EMAIL_RUNNER)
+	)
+		issues.push("EMAIL_RUNNER invalid. Use api or worker.");
+	if (service === "email" && values.EMAIL_PROVIDER !== "resend")
+		issues.push("EMAIL_PROVIDER must be resend for the email worker.");
+	if (
 		service === "worker" &&
 		values.QUEUE_ALERT_SECONDS !== undefined &&
 		!/^[1-9]\d{0,6}$/.test(values.QUEUE_ALERT_SECONDS)
@@ -135,7 +142,7 @@ export function readConfig(
 			);
 		}
 	}
-	if (staging && service === "worker" && values.EMAIL_PROVIDER === "resend") {
+	if (staging && service !== "api" && values.EMAIL_PROVIDER === "resend") {
 		validate("SESSION_KEY");
 		validate("ALLOWED_ORIGINS");
 	}
@@ -154,17 +161,16 @@ export function readConfig(
 		issues.push(
 			"STRIPE_SECRET_KEY invalid. Only Stripe test mode is supported during staging.",
 		);
-	if (staging) {
+	if (staging && service !== "email") {
 		validate("CRM_R2_ENDPOINT");
 		validate("CRM_R2_BUCKET");
 		validate("CRM_R2_ACCESS_KEY_ID");
 		validate("CRM_R2_SECRET_ACCESS_KEY");
 	}
-	if (service === "worker" && values.EMAIL_PROVIDER !== undefined)
-		validate("EMAIL_PROVIDER");
+	if (values.EMAIL_PROVIDER !== undefined) validate("EMAIL_PROVIDER");
 	if (
 		(service === "api" && staging) ||
-		(service === "worker" && values.EMAIL_PROVIDER === "resend")
+		(service !== "api" && values.EMAIL_PROVIDER === "resend")
 	) {
 		validate("EMAIL_FROM");
 		validate(
