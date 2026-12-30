@@ -47,3 +47,9 @@ docker exec -i -u postgres "$db" sh < tests/migrations/recovery.sh
 export API_URL="${API_URL%/*}/restored" WORKER_URL="${WORKER_URL%/*}/restored"
 export MIGRATOR_URL="${MIGRATOR_URL%/*}/restored"
 DB_POOL_MAX=1 node --test tests/isolation/matrix.ts
+node --test tests/performance/contacts.ts
+if [[ "${PG_MAJOR:-17}" == 17 ]]; then
+  npm ci --prefix tests/performance/lab --ignore-scripts
+  npm audit --prefix tests/performance/lab --audit-level=high
+  node tests/performance/lab/mobile.mjs
+fi

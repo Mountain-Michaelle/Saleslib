@@ -78,7 +78,18 @@ app.route("/", health(check));
 const root = "apps/web/dist";
 app.route("/", statusPage(check));
 app.get("/status.css", serveStatic({ root }));
-app.get("/assets/*", serveStatic({ root }));
+app.get(
+	"/assets/*",
+	serveStatic({
+		root,
+		precompressed: true,
+		onFound(path, c) {
+			c.header("Vary", "Accept-Encoding");
+			if (/-[a-zA-Z0-9_-]{8}\.(js|css)(?:\.br)?$/.test(path))
+				c.header("Cache-Control", "public, max-age=31536000, immutable");
+		},
+	}),
+);
 app.get("/mark.svg", serveStatic({ root }));
 for (const path of [
 	"/",

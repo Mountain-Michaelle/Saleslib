@@ -81,6 +81,30 @@ test("live Chromium checks readiness, failure and recovery", {
 	});
 	t.after(() => browser.close());
 	const page = await browser.newPage();
+	const shell = await page.goto(base);
+	assert.equal(shell?.headers()["cache-control"], "no-store");
+	const entry = await page
+		.locator('script[type="module"][src]')
+		.first()
+		.getAttribute("src");
+	assert.ok(entry?.startsWith("/assets/"));
+	const js = await page.request.get(base + entry, {
+		headers: { "accept-encoding": "br" },
+	});
+	assert.equal(js.headers()["content-encoding"], "br");
+	const raw = await page.request.get(base + entry, {
+		headers: { "accept-encoding": "identity" },
+	});
+	assert.equal(raw.headers().vary, "Accept-Encoding");
+	assert.deepEqual(await js.body(), await raw.body());
+	assert.equal(js.status(), 200);
+	assert.equal(
+		js.headers()["cache-control"],
+		"public, max-age=31536000, immutable",
+	);
+	const missing = await page.request.get(`${base}/assets/missing-12345678.js`);
+	assert.equal(missing.status(), 404);
+	assert.equal(missing.headers()["cache-control"], "no-store");
 	async function check(path: string, status: number, body: string) {
 		const r = await page.goto(base + path);
 		assert.equal(r?.status(), status);

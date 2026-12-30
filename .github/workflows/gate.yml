@@ -27,6 +27,12 @@ jobs:
       - run: |
           export CHROMIUM_PATH="$(node -p "require('@playwright/test').chromium.executablePath()")"
           npm test
+      - uses: actions/upload-artifact@v4
+        if: matrix.postgres == 17
+        with:
+          name: mobile-lighthouse-${{ github.sha }}
+          path: dist/mobile/*.json
+          if-no-files-found: error
   neon:
     name: Neon Stage 0
     needs: verify

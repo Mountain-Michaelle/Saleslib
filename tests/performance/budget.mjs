@@ -14,17 +14,24 @@ function visit(key) {
 	for (const css of chunk.css ?? []) files.add(css);
 	for (const dependency of chunk.imports ?? []) visit(dependency);
 }
-visit("index.html");
-visit("src/app/layouts/Workspace.tsx");
-for (const [suffix, limit] of [
-	[".js", 150000],
-	[".css", 30000],
-]) {
-	const total = [...files]
-		.filter((name) => name.endsWith(suffix))
-		.reduce((sum, file) => sum + size(file), 0);
-	console.log(suffix, total, "bytes gzipped");
-	assert.ok(total > 0 && total <= limit);
+for (const screen of ["SignIn", "Workspace"]) {
+	files.clear();
+	visit("index.html");
+	if (screen === "SignIn") visit("src/app/layouts/SignIn.tsx");
+	else {
+		visit("src/app/layouts/Report.tsx");
+		visit("src/app/layouts/Workspace.tsx");
+	}
+	for (const [suffix, limit] of [
+		[".js", 150000],
+		[".css", 30000],
+	]) {
+		const total = [...files]
+			.filter((name) => name.endsWith(suffix))
+			.reduce((sum, file) => sum + size(file), 0);
+		console.log(screen, suffix, total, "bytes gzipped");
+		assert.ok(total > 0 && total <= limit);
+	}
 }
 for (const chunk of Object.values(manifest))
 	if (chunk.isDynamicEntry) assert.ok(size(chunk.file) <= 60000);

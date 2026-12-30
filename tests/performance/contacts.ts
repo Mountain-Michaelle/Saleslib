@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { hash } from "@node-rs/argon2";
+import { contactPage } from "@saleslib/contracts/v1/contacts";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 
 test("List latency under concurrent requests from uneven tenants", {
@@ -23,11 +24,13 @@ test("List latency under concurrent requests from uneven tenants", {
 	});
 	const [line] = await once(createInterface({ input: child.stdout }), "line");
 	const origin = `http://127.0.0.1:${JSON.parse(line).port}`;
+	const tenants: string[] = [];
 	const cookies: string[] = [];
 	for (const size of [50000, 100]) {
 		const id = randomUUID(),
 			password = randomBytes(25).toString("hex"),
 			email = `${id}@example.org`;
+		tenants.push(id);
 		const digest = await hash(password);
 		await tx(db, id, async (c) => {
 			await c.query(
@@ -46,7 +49,7 @@ test("List latency under concurrent requests from uneven tenants", {
 		for (let start = 1; start <= size; start += 2500)
 			await tx(db, id, (c) =>
 				c.query(
-					"INSERT INTO crm.contacts(tenant_id,owner_id,first_name,lifecycle_status) SELECT $1,$1,'Sample '||n,'new' FROM generate_series($2::integer,$3::integer)n",
+					"INSERT INTO crm.contacts(tenant_id,owner_id,first_name,lifecycle_status) SELECT $1,$1,'Sample '||$1::uuid::text||' '||n,'new' FROM generate_series($2::integer,$3::integer)n",
 					[id, start, Math.min(size, start + 2499)],
 				),
 			);
@@ -70,9 +73,17 @@ test("List latency under concurrent requests from uneven tenants", {
 					headers: { cookie: cookies[index] },
 				});
 				assert.equal(r.status, 200);
-				const result = await r.json();
+				const body = await r.text();
+				const elapsed = performance.now() - start;
+				assert.ok(Buffer.byteLength(body) <= 100000);
+				const result = contactPage.parse(JSON.parse(body));
+				assert.ok(
+					result.items.every((row) =>
+						row.first_name?.startsWith(`Sample ${tenants[index]} `),
+					),
+				);
 				assert.ok(result.items.length > 0);
-				if (n >= 5) times[index].push(performance.now() - start);
+				if (n >= 5) times[index].push(elapsed);
 			}
 		}),
 	);
