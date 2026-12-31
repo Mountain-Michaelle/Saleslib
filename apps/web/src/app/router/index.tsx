@@ -12,6 +12,9 @@ const SignIn = lazy(() =>
 );
 
 const Recovery = lazy(() => import("../layouts/Recovery.tsx"));
+const GoogleReturn = lazy(
+	() => import("../../features/onboarding/GoogleReturn.tsx"),
+);
 const Signup = lazy(() => import("../layouts/Signup.tsx"));
 const Workspace = lazy(() => import("../layouts/Workspace.tsx"));
 function Screen({ login }: { login: boolean }) {
@@ -42,6 +45,17 @@ function Screen({ login }: { login: boolean }) {
 		return (
 			<Suspense fallback={bar}>
 				<Recovery bar={bar} />
+			</Suspense>
+		);
+	if (
+		!session &&
+		login &&
+		pathname === "/sign-in" &&
+		location.search === "?google=continue"
+	)
+		return (
+			<Suspense fallback={bar}>
+				<GoogleReturn bar={bar} />
 			</Suspense>
 		);
 	if (!session && login && location.pathname !== "/sign-in")

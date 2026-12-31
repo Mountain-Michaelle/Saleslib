@@ -209,6 +209,13 @@ export function startup(
 	try {
 		const result = readConfig(process.env, service, validateDatabase);
 		if (result.APP_ENV === "staging") {
+			if (
+				service === "api" &&
+				!!process.env.GOOGLE_CLIENT_ID !== !!process.env.GOOGLE_CLIENT_SECRET
+			)
+				console.warn(
+					`${process.env.GOOGLE_CLIENT_ID ? "GOOGLE_CLIENT_SECRET" : "GOOGLE_CLIENT_ID"} missing. Google sign-in is disabled until both are set.`,
+				);
 			if (service === "api" && !process.env.RESEND_WEBHOOK_SECRET?.trim())
 				console.warn(
 					"RESEND_WEBHOOK_SECRET missing. Resend feedback will return HTTP 503 until the signing secret is configured.",

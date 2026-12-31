@@ -19,6 +19,7 @@ import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { TOTP } from "otpauth";
 import { Webhook } from "standardwebhooks";
 import { claim, finish } from "../../packages/core/daily/queue.ts";
+import { onboard } from "./onboarding.ts";
 
 test("Owner signup, verification and sign in", {
 	timeout: 70000,
@@ -32,7 +33,7 @@ test("Owner signup, verification and sign in", {
 	await owner.query(readFileSync("packages/db/seeds/pilot.sql", "utf8"));
 	const email = `${randomUUID()}@example.org`,
 		password = randomBytes(30).toString("hex");
-	await owner.query("INSERT INTO crm.pilot_access(email) VALUES($1)", [email]);
+
 	process.env.ENCRYPTION_KEY = randomBytes(32).toString("hex");
 	process.env.SESSION_KEY = randomBytes(32).toString("hex");
 	delete process.env.SIGNUP_EMAILS;
@@ -56,10 +57,7 @@ test("Owner signup, verification and sign in", {
 	page.setDefaultTimeout(4500);
 	await page.goto(`${base}/sign-in`);
 	await page.getByText("Create workspace").click();
-	await page.getByLabel("Workspace name").fill("Commercial");
-	await page.getByLabel("Work email").fill(email);
-	await page.getByText("Send verification link").click();
-	await page.getByText("Check your inbox").waitFor();
+	await onboard(page, email);
 	let link = "";
 	for (let i = 0; i < 100 && !link; i++)
 		if (

@@ -7,6 +7,7 @@ import {
 	withTenantTransaction as tx,
 } from "@saleslib/db/gateway";
 import { allowsTenant } from "../authz/index.ts";
+import type { GoogleIdentity } from "./google.ts";
 import { factor, required } from "./mfa.ts";
 import { dashboard, review } from "./operations.ts";
 
@@ -115,13 +116,17 @@ export function identity(db: Database, worker: Database) {
 	async function login(
 		input: {
 			email: string;
-			password: string;
+			password?: string;
+			google?: "login" | "link";
 			code?: string;
 			regenerate?: boolean;
 		},
 		info: RequestInfo,
 		previous?: string,
+		google?: GoogleIdentity,
 	) {
+		if (input.google && (!google || google.email !== input.email)) return null;
+		if (input.google !== "login" && !input.password) return null;
 		const { release, retryAfter } = await reserveLogin(
 			db,
 			info.ip,
@@ -131,14 +136,17 @@ export function identity(db: Database, worker: Database) {
 		const {
 			rows: [user],
 		} = await db.query(
-			`SELECT id,password_hash,default_tenant_id,version FROM crm.users WHERE lower(email)=$1 AND status='active' AND email_verified_at IS NOT NULL`,
+			`SELECT id,password_hash,default_tenant_id,version${input.google ? ",google_subject" : ""} FROM crm.users WHERE lower(email)=$1 AND status='active' AND email_verified_at IS NOT NULL`,
 			[input.email],
 		);
-		const valid = await verify(
-			user?.password_hash ?? (await dummy),
-			input.password,
-		);
-		if (user && valid) {
+		const valid =
+			input.google === "login"
+				? !!google && user?.google_subject === google.subject
+				: await verify(
+						user?.password_hash ?? (await dummy),
+						input.password ?? "",
+					);
+		if (user && valid && !(input.google === "link" && user.google_subject)) {
 			const result = await tx(db, user.default_tenant_id, async (c) => {
 				const updated = await c.query(
 					`SELECT id FROM crm.users
@@ -176,6 +184,12 @@ export function identity(db: Database, worker: Database) {
 						proof,
 					],
 				);
+				if (input.google === "link" && google)
+					await c.query("SELECT crm.link_google($1,$2,$3)", [
+						google.email,
+						google.subject,
+						digest(token),
+					]);
 				await audit(c, info, who, "session.login", created.id);
 				if (proof)
 					who.operator = (
@@ -330,6 +344,25 @@ export function identity(db: Database, worker: Database) {
 		};
 	}
 	return {
+		async googleStatus(g: GoogleIdentity) {
+			const {
+				rows: [user],
+			} = await db.query(
+				"SELECT email_verified_at,google_subject,password_hash='invited' invited FROM crm.users WHERE email=$1",
+				[g.email],
+			);
+			return user?.invited
+				? "invited"
+				: !user?.email_verified_at
+					? "new"
+					: user.google_subject === g.subject
+						? "login"
+						: user.google_subject
+							? "conflict"
+							: "link";
+		},
+		googleSignup: (body: unknown, ip: string, g: GoogleIdentity) =>
+			register(db, body, ip, g),
 		operations,
 		login,
 		access,
@@ -343,3 +376,10 @@ export function identity(db: Database, worker: Database) {
 class InactiveMembership extends Error {}
 
 import { activate, forgot, register, reset } from "./signup.ts";
+
+export {
+	googleCallback,
+	googleEnabled,
+	googleIdentity,
+	googleStart,
+} from "./google.ts";

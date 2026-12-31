@@ -9,7 +9,8 @@ export const credentials = z.strictObject({
 		z.string().check(z.trim(), z.toLowerCase()),
 		z.email().check(z.maxLength(254)),
 	),
-	password: z.string().check(z.minLength(1), z.maxLength(256)),
+	password: z.optional(z.string().check(z.minLength(1), z.maxLength(256))),
+	google: z.optional(z.enum(["login", "link"])),
 	code: z.optional(z.string().check(z.trim(), z.maxLength(24))),
 	regenerate: z.optional(z.boolean()),
 });
@@ -43,9 +44,25 @@ export const failure = z.strictObject({
 		request_id: z.uuid(),
 	}),
 });
+export const sizes = ["1–10", "11–100", "101–1,000", "1,001+"] as const;
+export const goals = [
+	"Organize contacts",
+	"Track sales opportunities",
+	"Manage follow-ups",
+	"Report on sales",
+] as const;
+const short = z.string().check(z.trim(), z.minLength(1), z.maxLength(100));
 export const signup = z.strictObject({
 	email: credentials.shape.email,
-	name: z.string().check(z.trim(), z.minLength(1), z.maxLength(100)),
+	name: short,
+	profile: z.optional(
+		z.strictObject({
+			fullName: short,
+			role: short,
+			size: z.enum(sizes),
+			goal: z.enum(goals),
+		}),
+	),
 });
 export const activation = z.strictObject({
 	token: z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/)),

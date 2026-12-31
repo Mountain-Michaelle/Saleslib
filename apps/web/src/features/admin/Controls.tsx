@@ -72,9 +72,10 @@ export function Controls({
 					<h2 className="font-semibold">Pilot access</h2>
 					<p>
 						Workspace users and administrators get an email invitation valid for
-						24 hours. For new pilot owners (14 days) and platform superusers (24
-						hours), share the signup link on the main Saleslib site. Superusers
-						can grant platform access and manage pricing across Saleslib.
+						24 hours. New workspace owners can sign up directly. For platform
+						superusers, share the signup link and ask them to verify their email
+						within 24 hours. Superusers can grant platform access and manage
+						pricing across Saleslib.
 					</p>
 					<code className="break-all">Workspace signup path · /signup</code>
 					<form

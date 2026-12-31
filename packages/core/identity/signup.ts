@@ -15,6 +15,7 @@ import { context, samples } from "../crm/index.ts";
 import type { Send } from "../daily/alerts.ts";
 import { enqueue, type Job } from "../daily/queue.ts";
 import { addressKey } from "../daily/suppression.ts";
+import type { GoogleIdentity } from "./google.ts";
 import { consume } from "./index.ts";
 import { securityNotice } from "./mfa.ts";
 
@@ -27,10 +28,20 @@ export function verification(id: string, reset = false) {
 		.update((reset ? "reset-password/" : "verify-email/") + id)
 		.digest("base64url");
 }
-export async function register(db: Database, body: unknown, ip: string) {
-	const result = signup.safeParse(body);
+export async function register(
+	db: Database,
+	body: unknown,
+	ip: string,
+	google?: GoogleIdentity,
+) {
+	const submission = body as {
+		workspace?: unknown;
+		activation?: Record<string, unknown>;
+	};
+	const result = signup.safeParse(google ? submission?.workspace : body);
 	if (!result.success) return 400;
-	const { name, email } = result.data;
+	const { name, email, profile } = result.data;
+	if (google && google.email !== email) return 400;
 	if (!process.env.SESSION_KEY) return 503;
 	if (!(await db.query("SELECT crm.can_register($1) ok", [email])).rows[0].ok)
 		return 202;
@@ -50,7 +61,7 @@ export async function register(db: Database, body: unknown, ip: string) {
 	const tenant = existing?.default_tenant_id ?? randomUUID(),
 		user = existing?.id ?? randomUUID(),
 		id = randomUUID();
-	await tx(db, tenant, async (c) => {
+	const created = await tx(db, tenant, async (c) => {
 		if (
 			!existing &&
 			!(
@@ -69,11 +80,24 @@ export async function register(db: Database, body: unknown, ip: string) {
 		)
 			return;
 		await c.query(
-			"INSERT INTO crm.auth_tokens(id,user_id,purpose,token_hash,expires_at) VALUES($1,$2,'verify_email',$3,now()+interval '30 minutes')",
-			[id, user, digest(verification(id))],
+			"INSERT INTO crm.auth_tokens(id,user_id,purpose,token_hash,expires_at,onboarding) VALUES($1,$2,'verify_email',$3,now()+interval '30 minutes',$4)",
+			[
+				id,
+				user,
+				digest(verification(id)),
+				profile ? { ...profile, name } : null,
+			],
 		);
-		await enqueue(c, tenant, "auth.verify", id, { id });
+		if (!google) await enqueue(c, tenant, "auth.verify", id, { id });
+		return true;
 	});
+	if (google && created)
+		return activate(
+			db,
+			{ ...submission.activation, token: verification(id) },
+			ip,
+			google,
+		);
 	return 202;
 }
 export async function deliverVerification(
@@ -124,7 +148,12 @@ export async function deliverVerification(
 		`${origin}/${reset ? "reset-password" : row.staff ? "verify-email?claim=member" : row.first_claim ? "verify-email?claim=first" : "verify-email"}#${verification(id, reset)}`,
 	);
 }
-export async function activate(db: Database, body: unknown, ip: string) {
+export async function activate(
+	db: Database,
+	body: unknown,
+	ip: string,
+	google?: GoogleIdentity,
+) {
 	const parsed = activation.safeParse(body);
 	if (!parsed.success) return 400;
 	const { password, token, timezone, locale, currency } = parsed.data;
@@ -141,7 +170,7 @@ export async function activate(db: Database, body: unknown, ip: string) {
 		"SELECT u.default_tenant_id,u.email,u.password_hash='invited' staff FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() AND u.email_verified_at IS NULL",
 		[digest(token)],
 	);
-	if (!r) return 400;
+	if (!r || (google && (r.staff || google.email !== r.email))) return 400;
 	if (
 		(
 			await db.query(
@@ -195,6 +224,12 @@ export async function activate(db: Database, body: unknown, ip: string) {
 			currency,
 		]);
 		if (!member) return 400;
+		if (google)
+			await c.query("SELECT crm.link_google($1,$2,$3)", [
+				google.email,
+				google.subject,
+				digest(token),
+			]);
 		const ctx = await context(
 			c,
 			{ tenant_id: r.default_tenant_id, membership_id: member },

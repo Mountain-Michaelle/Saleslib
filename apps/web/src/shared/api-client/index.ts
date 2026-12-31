@@ -78,7 +78,8 @@ async function sessionRequest(path: string, init: RequestInit) {
 export function signIn(
 	input: {
 		email: string;
-		password: string;
+		password?: string;
+		google?: "login" | "link";
 		code?: string;
 		regenerate?: boolean;
 	},

@@ -9,6 +9,7 @@ import { chromium } from "@playwright/test";
 import { tick } from "@saleslib/core/daily";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { TOTP } from "otpauth";
+import { onboard } from "./onboarding.ts";
 
 test("Authenticator enrollment, recovery and replay prevention", {
 	timeout: 65000,
@@ -44,10 +45,7 @@ test("Authenticator enrollment, recovery and replay prevention", {
 	page.setDefaultTimeout(8000);
 	await page.goto(`${base}/sign-in`);
 	await page.getByText("Create workspace").click();
-	await page.getByLabel("Workspace name").fill("Commercial");
-	await page.getByLabel("Work email").fill(email);
-	await page.getByText("Send verification link").click();
-	await page.getByText("Check your inbox").waitFor();
+	await onboard(page, email);
 	let link = "";
 	for (let i = 0; i < 100 && !link; i++)
 		if (

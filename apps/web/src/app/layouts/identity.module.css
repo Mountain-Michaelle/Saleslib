@@ -99,3 +99,36 @@
 		padding-bottom: 80px;
 	}
 }
+.center .panel {
+	min-height: 100dvh;
+	padding: clamp(20px, 4vw, 48px);
+}
+.center .form {
+	max-width: 420px;
+	padding: 42px 0 72px;
+}
+.center .form h1 {
+	font-size: clamp(28px, 4vw, 34px);
+}
+.center fieldset {
+	min-width: 0;
+}
+.center select {
+	min-height: 48px;
+	padding: 0 12px;
+	border-radius: var(--radius);
+	background: var(--bg);
+	width: 100%;
+}
+.create {
+	display: block;
+	text-align: center;
+	margin-top: 22px;
+	border: 0.5px solid var(--line);
+	padding: 13px;
+	border-radius: var(--radius);
+	font-weight: 550;
+}
+.create:hover {
+	background: var(--surface);
+}

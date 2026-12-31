@@ -13,7 +13,7 @@ export default function Factor({
 	next,
 }: {
 	cooldown: ReturnType<typeof useLoginCooldown>;
-	account: { email: string; password: string };
+	account: { email: string; password?: string; google?: "login" | "link" };
 	step: Step;
 	next: (step?: Step) => void;
 }) {

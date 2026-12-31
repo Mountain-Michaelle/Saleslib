@@ -64,3 +64,38 @@ button:disabled {
 	color: var(--text);
 	margin-inline: 8px;
 }
+/* Form controls share one keyboard focus treatment across themes. */
+:root
+	:is(
+		input:not(
+			[type="checkbox"],
+			[type="radio"],
+			[type="hidden"],
+			[type="range"]
+		),
+		select,
+		textarea
+	) {
+	border: 0.5px solid color-mix(in srgb, var(--control) 90%, transparent);
+	outline: none;
+	transition:
+		border-color var(--fast),
+		box-shadow var(--fast);
+}
+:root :is(input, select, textarea):is(:focus, [aria-invalid="true"]) {
+	border-color: var(--accent);
+}
+:root :is(input, select, textarea):focus,
+:root form :is(button, a):focus-visible {
+	outline: none;
+	box-shadow:
+		0 0 0 2px var(--bg),
+		0 0 0 4px var(--accent),
+		0 0 15px color-mix(in srgb, var(--pink) 24%, transparent);
+}
+@media (forced-colors: active) {
+	:root :is(input, select, textarea):focus,
+	:root form :is(button, a):focus-visible {
+		outline: 2px solid Highlight;
+	}
+}

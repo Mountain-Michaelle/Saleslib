@@ -45,6 +45,12 @@ import {
 	validationReport,
 } from "@saleslib/core/daily";
 import type { identity } from "@saleslib/core/identity";
+import {
+	googleCallback,
+	googleEnabled,
+	googleIdentity,
+	googleStart,
+} from "@saleslib/core/identity";
 import { list as listForms, manage } from "@saleslib/core/leads";
 import { release, traffic } from "@saleslib/observability";
 import { type Context, Hono } from "hono";
@@ -94,6 +100,24 @@ export function identityRoutes(
 			onError: (c) => deny(c, 400, "invalid_request"),
 		})(c, next),
 	);
+	const googleCookie = "__Host-saleslib-google",
+		flowCookie = "__Host-saleslib-oauth";
+	app.get("/google/callback", async (c) => {
+		const flow = getCookie(c, flowCookie) ?? "";
+		setCookie(c, flowCookie, "", { ...flags, maxAge: 0 });
+		c.header("Referrer-Policy", "no-referrer");
+		try {
+			const proof = await googleCallback(
+				flow,
+				new URL(c.req.url).searchParams.get("state") ?? "",
+				new URL(c.req.url).searchParams.get("code") ?? "",
+			);
+			setCookie(c, googleCookie, proof, { ...flags, maxAge: 600 });
+			return c.redirect("/sign-in?google=continue");
+		} catch {
+			return c.redirect("/sign-in?google=error");
+		}
+	});
 	app.use(async (c, next) => {
 		if (
 			c.req.header("X-Tenant-Id") !== undefined ||
@@ -125,6 +149,40 @@ export function identityRoutes(
 		}
 		await next();
 	});
+	app.get("/google/start", async (c) => {
+		const flow = await googleStart();
+		if (!flow) return deny(c, 503, "google_unavailable");
+		setCookie(c, googleCookie, "", { ...flags, maxAge: 0 });
+		setCookie(c, flowCookie, flow.cookie, { ...flags, maxAge: 600 });
+		return c.redirect(flow.url);
+	});
+	app.get("/google", async (c) => {
+		c.header("Cache-Control", "no-store");
+		const g = await googleIdentity(getCookie(c, googleCookie));
+		return c.json(
+			g
+				? {
+						enabled: true,
+						email: g.email,
+						name: g.name,
+						mode: await service.googleStatus(g),
+					}
+				: { enabled: googleEnabled() },
+		);
+	});
+	app.post("/google/signup", async (c) => {
+		const g = await googleIdentity(getCookie(c, googleCookie));
+		if (!g || (await service.googleStatus(g)) !== "new")
+			return deny(c, 401, "google_expired");
+		const code = await service.googleSignup(
+			await c.req.json().catch(() => null),
+			info(c).ip,
+			g,
+		);
+		return code === 201
+			? c.json({ ok: true }, 201)
+			: deny(c, code === 202 ? 409 : code, "invalid_request");
+	});
 	for (const name of ["signup", "activate", "forgot", "reset"] as const)
 		app.post(`/${name}`, async (c) => {
 			if (c.req.header("content-type")?.split(";")[0] !== "application/json")
@@ -149,6 +207,9 @@ export function identityRoutes(
 			input.data,
 			info(c),
 			getCookie(c, cookie),
+			input.data.google
+				? await googleIdentity(getCookie(c, googleCookie))
+				: undefined,
 		);
 		if (result && "retryAfter" in result) {
 			c.header("Retry-After", String(result.retryAfter));
@@ -156,6 +217,8 @@ export function identityRoutes(
 		}
 		if (!result) return deny(c, 401, "invalid_credentials");
 		if ("challenge" in result) return c.json(result, 202);
+		if (getCookie(c, googleCookie))
+			setCookie(c, googleCookie, "", { ...flags, maxAge: 0 });
 		setCookie(c, cookie, result.token, { ...flags, maxAge: 43200 });
 		c.header("X-Tenant-Id", result.who.tenant_id);
 		if (

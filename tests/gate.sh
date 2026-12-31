@@ -19,7 +19,7 @@ export WORKER_URL="postgres://sales_worker:$worker@$host/postgres"
 export MIGRATOR_URL="postgres://migrator:$migrator@$host/postgres"
 docker exec -i "$db" psql -U postgres -v ON_ERROR_STOP=1 -v api="$api" -v worker="$worker" -v migrator="$migrator" < infra/bootstrap.sql
 for file in packages/db/migrations/[0-9]*.sql tests/isolation/probe.sql; do
- if [[ "$file" == packages/db/migrations/0014_reports.sql || "$file" == packages/db/migrations/0015_lifecycle.sql || "$file" == packages/db/migrations/0016_scheduler.sql || "$file" == packages/db/migrations/0017_admin.sql ]]; then
+ if [[ "$file" == packages/db/migrations/0014_reports.sql || "$file" == packages/db/migrations/0015_lifecycle.sql || "$file" == packages/db/migrations/0016_scheduler.sql || "$file" == packages/db/migrations/0017_admin.sql || "$file" == packages/db/migrations/0018_onboarding.sql ]]; then
   echo "Verify API and worker grants before report expansion"
   npm run db:check
  fi
@@ -34,6 +34,7 @@ docker exec "$db" createdb -U postgres -O migrator independent_ledger
 TEST_LEDGER="${MIGRATOR_URL%/*}/independent_ledger" node --test tests/authz/lifecycle.ts
 node --test tests/authz/commercial.ts
 node --test tests/authz/mfa.ts
+node --test tests/authz/google.ts
 # The next suite simulates separate clients from the same loopback address.
 docker exec "$db" psql -U migrator -d postgres -v ON_ERROR_STOP=1 -c "TRUNCATE crm.login_limits"
 node --test tests/authz/writes.ts
