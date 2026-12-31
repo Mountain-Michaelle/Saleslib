@@ -76,7 +76,8 @@ function useSessionState() {
 			(old.user_id !== session?.user_id ||
 				old.tenant_id !== session?.tenant_id ||
 				old.tenant_status !== session?.tenant_status ||
-				old.role !== session?.role)
+				old.role !== session?.role ||
+				old.operator !== session?.operator)
 		) {
 			queries.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
 			if (!session) setExpired(true);

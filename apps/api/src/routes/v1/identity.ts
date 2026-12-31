@@ -8,13 +8,16 @@ import {
 } from "@saleslib/contracts/v1/crm";
 import { download, maxBytes } from "@saleslib/contracts/v1/daily";
 import { credentials, failure } from "@saleslib/contracts/v1/identity";
+import { workspaceRoles } from "@saleslib/core/authz";
 import {
 	approve,
 	checkout,
+	members,
 	offers,
 	overview,
 	publish,
 	renewal,
+	setRole,
 } from "@saleslib/core/billing";
 import {
 	type Collection,
@@ -155,6 +158,12 @@ export function identityRoutes(
 		if ("challenge" in result) return c.json(result, 202);
 		setCookie(c, cookie, result.token, { ...flags, maxAge: 43200 });
 		c.header("X-Tenant-Id", result.who.tenant_id);
+		if (
+			process.env.ADMIN_HOST &&
+			c.req.header("host")?.toLowerCase() !==
+				process.env.ADMIN_HOST.toLowerCase()
+		)
+			delete result.who.operator;
 		return c.json(result.who, 201);
 	});
 	async function access(
@@ -245,6 +254,12 @@ export function identityRoutes(
 			const row = result.page?.items[0];
 			return row ? c.json(row) : deny(c, 404, "not_found");
 		}
+		if (
+			process.env.ADMIN_HOST &&
+			c.req.header("host")?.toLowerCase() !==
+				process.env.ADMIN_HOST.toLowerCase()
+		)
+			delete result.who.operator;
 		return c.json("page" in result ? result.page : result.who);
 	}
 	app.get("/sessions/current", (c) => access(c, "session"));
@@ -267,6 +282,7 @@ export function identityRoutes(
 			key: string,
 			body: unknown,
 		) => Promise<{ body: unknown; status: 200 | 201 }>,
+		operatorOnly = false,
 	) {
 		const token = getCookie(c, cookie);
 		if (!token) return deny(c, 401, "session_required");
@@ -289,6 +305,8 @@ export function identityRoutes(
 			const result = await service.access(
 				token,
 				async (db, who) => {
+					if (operatorOnly && !who.operator)
+						throw new Rejection(403, "forbidden");
 					if (
 						["suspended", "cancelling"].includes(who.tenant_status ?? "") &&
 						c.req.method !== "GET" &&
@@ -352,32 +370,55 @@ export function identityRoutes(
 	);
 	app.get("/lead-forms", (c) => crm(c, listForms));
 	app.post("/lead-forms", (c) => crm(c, manage));
-	app.get("/billing/offers", (c) => crm(c, offers));
+	app.get("/billing/offers", (c) => crm(c, (ctx) => offers(ctx)));
+	app.get("/platform/roles", (c) =>
+		crm(
+			c,
+			async () => ({ status: 200 as const, body: workspaceRoles() }),
+			true,
+		),
+	);
+	app.get("/platform/offers", (c) => crm(c, (ctx) => offers(ctx, true), true));
+	app.get("/platform/members", (c) => {
+		const cursor = new URL(c.req.url).searchParams.get("cursor") ?? undefined;
+		if (cursor !== undefined && !uuid.safeParse(cursor).success)
+			return deny(c, 400, "invalid_request");
+		return crm(c, (ctx) => members(ctx, cursor ?? null), true);
+	});
 	app.post("/billing/checkout", (c) => crm(c, checkout));
-	for (const command of ["pricing", "renewal", "approve"])
-		app.post(`/billing/${command}`, async (c) => {
-			const body = await c.req.json().catch(() => null);
-			if (
-				!body ||
-				typeof body !== "object" ||
-				!("password" in body) ||
-				typeof body.password !== "string" ||
-				!(await service.confirm(
-					getCookie(c, cookie) ?? "",
-					body.password,
-					info(c),
-				))
-			)
-				return deny(c, 403, "password_required");
-			return crm(
-				c,
-				command === "pricing"
-					? publish
-					: command === "approve"
-						? approve
-						: renewal,
-			);
-		});
+	for (const command of ["pricing", "renewal", "approve", "role"])
+		for (const path of command === "role"
+			? ["/platform/role"]
+			: command === "renewal"
+				? ["/billing/renewal"]
+				: [`/platform/${command}`, `/billing/${command}`])
+			app.post(path, async (c) => {
+				const body = await c.req.json().catch(() => null);
+				if (
+					!body ||
+					typeof body !== "object" ||
+					!("password" in body) ||
+					typeof body.password !== "string" ||
+					!(await service.confirm(
+						getCookie(c, cookie) ?? "",
+						body.password,
+						info(c),
+					))
+				)
+					return deny(c, 403, "password_required");
+				return crm(
+					c,
+					command === "role"
+						? (ctx, _key, input) =>
+								setRole(ctx, getCookie(c, cookie) ?? "", input)
+						: command === "pricing"
+							? publish
+							: command === "approve"
+								? approve
+								: renewal,
+					command !== "renewal",
+				);
+			});
 	app.get("/billing", (c) => crm(c, overview));
 	app.get("/notifications", (c) => crm(c, inbox));
 	app.post("/notifications/preferences", (c) => crm(c, preference));

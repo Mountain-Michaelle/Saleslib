@@ -218,6 +218,7 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						["/tasks", "Tasks"],
 						["/activities", "Activities"],
 						["/notifications", "Notifications"],
+						...(session.operator ? [["/admin", "Admin"]] : []),
 						...(session.role === "owner" ? [["/billing", "Billing"]] : []),
 						...(["owner", "admin", "manager"].includes(session.role)
 							? [["/transfers", "Transfers"]]

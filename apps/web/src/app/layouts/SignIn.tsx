@@ -8,7 +8,13 @@ import { useAuth } from "../contexts/auth/index.tsx";
 import styles from "./identity.module.css";
 
 const Factor = lazy(() => import("./Factor.tsx"));
-export function SignIn({ bar }: { bar: ReactNode }) {
+export function SignIn({
+	bar,
+	admin = false,
+}: {
+	bar: ReactNode;
+	admin?: boolean;
+}) {
 	const { login, status } = useAuth();
 	const [step, next] = useState<FactorStep["step"]>();
 	const [problem, setProblem] = useState("");
@@ -49,7 +55,7 @@ export function SignIn({ bar }: { bar: ReactNode }) {
 						</Suspense>
 					) : (
 						<>
-							<h1>{copy.title}</h1>
+							<h1>{admin ? "Administrator sign in" : copy.title}</h1>
 							<p className={styles.sub}>
 								{status === "expired" ? copy.expired : copy.subtitle}
 							</p>
@@ -88,15 +94,22 @@ export function SignIn({ bar }: { bar: ReactNode }) {
 									</Button>
 								</div>
 							</form>
-							<a
-								className="block text-center mt-5 underline"
-								href="/forgot-password"
-							>
-								Forgot password?
-							</a>
-							<a className="block text-center mt-5 underline" href="/signup">
-								Create workspace
-							</a>
+							{!admin && (
+								<>
+									<a
+										className="block text-center mt-5 underline"
+										href="/forgot-password"
+									>
+										Forgot password?
+									</a>
+									<a
+										className="block text-center mt-5 underline"
+										href="/signup"
+									>
+										Create workspace
+									</a>
+								</>
+							)}
 							<p className={styles.hint}>
 								<Icon name="lock" />
 								{copy.note}

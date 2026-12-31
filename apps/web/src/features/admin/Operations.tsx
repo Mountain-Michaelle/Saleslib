@@ -24,7 +24,7 @@ export default function Operations({ tenant }: { tenant: string }) {
 		<section className="border p-5 grid gap-4 rounded-xl">
 			{data.traffic && (
 				<div className="grid gap-2">
-					<h3 className="font-semibold">API performance</h3>
+					<h2 className="font-semibold">API performance</h2>
 					<p className="text-sm">
 						This instance · Last 5 minutes · Up to 4,096 requests per group
 					</p>
@@ -56,10 +56,11 @@ export default function Operations({ tenant }: { tenant: string }) {
 					</div>
 				</div>
 			)}
-			<h3 className="font-semibold">Worker queue</h3>
-			{data.ready !== undefined && <p>{data.ready} ready to run</p>}
+			<h2 className="font-semibold">Worker queue</h2>
+
 			<dl className="grid grid-cols-3 gap-3">
 				{[
+					["Ready to run", data.ready ?? "—"],
 					["Dead jobs", data.dead],
 					["Retrying", data.retrying],
 					["Oldest ready", `${data.oldest}s`],
@@ -71,6 +72,7 @@ export default function Operations({ tenant }: { tenant: string }) {
 				))}
 			</dl>
 			{notice && <p role="status">{notice}</p>}
+			{!data.jobs.length && <p>No failed jobs need review.</p>}
 			{data.jobs.map((j) => (
 				<details key={j.id} className="border-t pt-3">
 					<summary className="cursor-pointer">

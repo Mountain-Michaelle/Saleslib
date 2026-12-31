@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -21,6 +22,7 @@ import { logFailure, release, traffic } from "@saleslib/observability";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
+import { adminHost, hostGuard } from "./admin-host.ts";
 import { startEmailWorker } from "./email-worker.ts";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
@@ -50,6 +52,8 @@ app.use(
 		},
 	}),
 );
+const consoleHost = adminHost(process.env);
+app.use(hostGuard(consoleHost));
 const cronToken = process.env.OFFBOARD_CRON_TOKEN;
 if (cronToken !== undefined && !/^[a-f0-9]{64}$/i.test(cronToken))
 	throw Error("OFFBOARD_CRON_TOKEN must be 64 random hexadecimal characters");
@@ -92,6 +96,18 @@ app.get(
 	}),
 );
 app.get("/mark.svg", serveStatic({ root }));
+if (!consoleHost)
+	app.get("/admin", serveStatic({ path: `${root}/index.html` }));
+else
+	app.get("/", async (c, next) => {
+		if (c.req.header("host")?.toLowerCase() !== consoleHost) return next();
+		return c.html(
+			readFileSync(`${root}/index.html`, "utf8").replace(
+				"<head>",
+				'<head><meta name="saleslib-console" content="host">',
+			),
+		);
+	});
 for (const path of [
 	"/",
 	"/billing",

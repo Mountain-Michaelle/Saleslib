@@ -11,9 +11,9 @@ async function operator({ db, m }: Context) {
 		(await db.query("SELECT crm.is_operator($1) ok", [m])).rows[0].ok === true
 	);
 }
-export async function offers(ctx: Context) {
+export async function offers(ctx: Context, platform = false) {
 	const { db, t } = ctx;
-	const admin = await operator(ctx);
+	const admin = platform && (await operator(ctx));
 	check(admin || allowsTenant(ctx.p, t, "billing"), "forbidden", 403);
 	const { rows: items } = await db.query(
 		"SELECT code,billing_interval,price_minor,revision,annual_discount_percent FROM crm.plans WHERE revision=(SELECT max(revision) FROM crm.plans WHERE code LIKE 'pilot%') AND code LIKE 'pilot%' AND (is_active OR $1) ORDER BY billing_interval",
@@ -148,6 +148,13 @@ export async function renewal(ctx: Context, key: string, body: unknown) {
 export async function approve(ctx: Context, _key: string, body: unknown) {
 	check(await operator(ctx), "forbidden", 403);
 	check(body && typeof body === "object" && "email" in body);
+	check(
+		!("access" in body) ||
+			["rep", "admin", "pilot", "operator"].some(
+				(role) => role === body.access,
+			),
+		"invalid_access",
+	);
 	const parsed = credentials.shape.email.safeParse(body.email);
 	check(parsed.success, "invalid_email");
 	if ("access" in body && (body.access === "admin" || body.access === "rep")) {

@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
+import { AxeBuilder } from "@axe-core/playwright";
 import { chromium } from "@playwright/test";
 import { changeUsage } from "@saleslib/core/authz";
 import {
@@ -15,11 +16,12 @@ import {
 } from "@saleslib/core/billing";
 import { tick } from "@saleslib/core/daily";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
+import { TOTP } from "otpauth";
 import { Webhook } from "standardwebhooks";
 import { claim, finish } from "../../packages/core/daily/queue.ts";
 
 test("Owner signup, verification and sign in", {
-	timeout: 30000,
+	timeout: 70000,
 }, async (t) => {
 	const owner = connect(process.env.MIGRATOR_URL),
 		api = connect(process.env.API_URL),
@@ -31,6 +33,7 @@ test("Owner signup, verification and sign in", {
 	const email = `${randomUUID()}@example.org`,
 		password = randomBytes(30).toString("hex");
 	await owner.query("INSERT INTO crm.pilot_access(email) VALUES($1)", [email]);
+	process.env.ENCRYPTION_KEY = randomBytes(32).toString("hex");
 	process.env.SESSION_KEY = randomBytes(32).toString("hex");
 	delete process.env.SIGNUP_EMAILS;
 	delete process.env.TRIAL_DAYS;
@@ -49,7 +52,7 @@ test("Owner signup, verification and sign in", {
 	});
 	t.after(() => browser.close());
 	process.env.ALLOWED_ORIGINS = base;
-	const page = await browser.newPage();
+	const page = await (await browser.newContext()).newPage();
 	page.setDefaultTimeout(4500);
 	await page.goto(`${base}/sign-in`);
 	await page.getByText("Create workspace").click();
@@ -73,7 +76,20 @@ test("Owner signup, verification and sign in", {
 	await page.getByLabel("Work email").fill(email);
 	await page.locator("input[type=password]").fill(password);
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
+	await page.getByText("Enter a setup key instead").click();
+	const secret = await page.locator("code").innerText();
+	const otp = new TOTP({ secret });
+	const totp = otp.generate();
+	await page.getByLabel("Verification code").fill(totp);
+	await page.getByText("Verify code").click();
+	await page.getByText("Save your recovery codes").waitFor();
+	const codes = await page.locator("li").allTextContents();
+	assert.equal(codes.length, 10);
+	await page.getByText("I’ve saved my codes").click();
+	await page.getByLabel("Verification code").fill(codes[0]);
+	await page.getByText("Verify code").click();
 	await page.getByRole("button", { name: "Sign out" }).waitFor();
+
 	await page.getByRole("link", { name: "Billing" }).click();
 	await page.getByText("Active contacts").waitFor();
 	await page.getByText("Trialing").waitFor();
@@ -100,17 +116,58 @@ test("Owner signup, verification and sign in", {
 			data: price,
 		});
 	assert.equal((await postPrice()).status(), 403);
+	await page.goto(`${base}/admin`);
+	await page.getByText("Access restricted").waitFor();
+	assert.equal(
+		(await page.request.get(`${base}/api/v1/platform/members`)).status(),
+		403,
+	);
 	await owner.query(
 		"INSERT INTO crm.operators(user_id) SELECT id FROM crm.users WHERE email=$1",
 		[email],
 	);
-	await page.reload();
+	await page.goto(`${base}/billing`);
+	await page.getByText("Active contacts").waitFor();
+	assert.equal(await page.getByText("Platform pricing").count(), 0);
+	await page.getByRole("link", { name: "Admin", exact: true }).click();
+	await page.getByText("Worker queue").waitFor();
+	for (const theme of ["Dark", "Light"]) {
+		await page.getByRole("button", { name: theme, exact: true }).click();
+		const result = await new AxeBuilder({ page })
+			.withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+			.analyze();
+		assert.deepEqual(
+			result.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+			[],
+		);
+	}
+	await page.setViewportSize({ width: 390, height: 844 });
+	assert.ok(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth <= innerWidth,
+		),
+	);
+	await page.setViewportSize({ width: 1250, height: 900 });
+	await page.getByRole("link", { name: "Roles", exact: true }).click();
+	await page.getByText("Workspace permissions").waitFor();
+	const manager = page.getByRole("row").filter({ hasText: "Manager" });
+	await manager.waitFor();
+	assert.deepEqual(await manager.locator("td").allTextContents(), [
+		"team",
+		"team",
+		"team",
+		"No",
+		"No",
+		"No",
+	]);
+	await page.getByRole("link", { name: "Grant access" }).click();
 	await page
 		.getByLabel("Participant email")
 		.fill(`${randomUUID()}@example.org`);
 	await page.getByLabel("Operator password").fill(password);
 	await page.getByText("Approve pilot access").click();
 	await page.getByText("Pilot access approved.").waitFor();
+	await page.getByRole("link", { name: "Pricing" }).click();
 	await page.getByLabel("Monthly price (USD)").fill("12");
 	await page.getByLabel("Annual discount (%)").fill("15");
 	await page.getByLabel("Confirm password").fill(password);
@@ -127,6 +184,76 @@ test("Owner signup, verification and sign in", {
 			[email],
 		)
 	).rows[0].default_tenant_id;
+	const staff = randomUUID();
+	await tx(owner, tenant, async (c) => {
+		await c.query(
+			"INSERT INTO crm.users(id,email,password_hash,default_tenant_id,status,email_verified_at) VALUES($1,$2,'test',$3,'active',now())",
+			[staff, `${staff}@example.org`, tenant],
+		);
+		await c.query(
+			"INSERT INTO crm.memberships(tenant_id,id,user_id,role,status) VALUES($1,$2,$2,'rep','active')",
+			[tenant, staff],
+		);
+		await c.query(
+			"INSERT INTO crm.sessions(user_id,tenant_id,active_membership_id,token_hash,expires_at) VALUES($1,$2,$1,$3,now()+interval '1 hour')",
+			[staff, tenant, randomBytes(32)],
+		);
+	});
+	await page.getByRole("link", { name: "Members" }).click();
+	await page.getByLabel("Search this page").fill(staff);
+	await page.getByRole("button", { name: "Edit role" }).click();
+	await page.getByLabel("New role").selectOption("manager");
+	await page.getByLabel("Operator password").fill(password);
+	await page.getByRole("button", { name: "Save role" }).click();
+	await page.getByText(/Role updated/).waitFor();
+	await tx(owner, tenant, async (c) => {
+		assert.equal(
+			(await c.query("SELECT role FROM crm.memberships WHERE id=$1", [staff]))
+				.rows[0].role,
+			"manager",
+		);
+		assert.equal(
+			(
+				await c.query(
+					"SELECT FROM crm.sessions WHERE user_id=$1 AND revoked_at IS NULL",
+					[staff],
+				)
+			).rowCount,
+			0,
+		);
+		assert.equal(
+			(
+				await c.query(
+					"SELECT FROM crm.audit_events WHERE action='member.role_changed' AND entity_id=$1",
+					[staff],
+				)
+			).rowCount,
+			1,
+		);
+	});
+	await tx(api, tenant, async (c) => {
+		const actor = (
+			await c.query(
+				"SELECT active_membership_id id, token_hash FROM crm.sessions WHERE tenant_id=$1 AND revoked_at IS NULL AND mfa_verified_at IS NOT NULL",
+				[tenant],
+			)
+		).rows[0];
+		for (const [target, version, role] of [
+			[actor.id, 1, "rep"],
+			[staff, 1, "admin"],
+			[staff, 2, "owner"],
+			[randomUUID(), 1, "admin"],
+		]) {
+			const result = await c.query(
+				"SELECT crm.change_member_role($1,$2,$3,$4,$5) ok",
+				[actor.token_hash, target, version, role, randomUUID()],
+			);
+			assert.equal(result.rows[0].ok, false);
+		}
+	});
+	await page.getByRole("link", { name: "Audit log" }).click();
+	await page.getByText("member.role_changed").waitFor();
+	await page.goto(`${base}/billing`);
 	await tx(owner, tenant, async (c) => {
 		await c.query(
 			"UPDATE crm.subscriptions SET trial_ends_at=now()-interval '1 second'",

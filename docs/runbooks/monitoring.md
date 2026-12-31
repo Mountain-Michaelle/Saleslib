@@ -1,6 +1,6 @@
 # Pilot monitoring
 
-Open Billing with a platform operator account and MFA. API performance shows completed requests on the responding API process over the preceding five minutes. Each class keeps at most 4,096 observations. Restarts clear the samples. Dashes indicate no traffic. A request with a 5xx response counts as a server error. Operator refreshes, uptime probes and web assets are excluded. Worker counts are shared across workspaces. No request ID, tenant ID or query value enters the metric samples.
+Open Admin → Overview with a platform operator account and MFA. API performance shows completed requests on the responding API process over the preceding five minutes. Each class keeps at most 4,096 observations. Restarts clear the samples. Dashes indicate no traffic. A request with a 5xx response counts as a server error. Operator refreshes, uptime probes and web assets are excluded. Worker counts are shared across workspaces. No request ID, tenant ID or query value enters the metric samples.
 
 Collect structured logs from every Render service. Filter on api_metrics for API samples and pool connections, and queue for ready jobs and the oldest delay. For fleet percentiles use individual request durations from the same interval. Never average instance percentiles.
 

@@ -124,6 +124,10 @@ export function identity(db: Database, worker: Database) {
 				await c.query("UPDATE crm.login_limits SET attempts=0 WHERE key=$1", [
 					digest(`email:${input.email}`),
 				]);
+				if (proof)
+					who.operator = (
+						await c.query("SELECT crm.is_operator($1) ok", [who.membership_id])
+					).rows[0].ok;
 				return { who, token };
 			}).catch((error) => {
 				if (error instanceof InactiveMembership) return null;
@@ -191,6 +195,10 @@ export function identity(db: Database, worker: Database) {
 					).rowCount)
 			)
 				return null;
+			if (s.mfa_verified_at && action !== "logout")
+				who.operator = (
+					await c.query("SELECT crm.is_operator($1) ok", [who.membership_id])
+				).rows[0].ok;
 			if (typeof action === "function")
 				return { who, page: await action(c, who) };
 			if (action === "logout") {

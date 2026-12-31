@@ -206,3 +206,16 @@ export function allowsTask(
 		},
 	);
 }
+
+// Read-only preview of the same policies used to authorize workspace actions.
+export function workspaceRoles() {
+	return roles.map((role, index) => ({
+		role,
+		read: recordMatrix.read[index],
+		edit: recordMatrix.edit[index],
+		reassign: recordMatrix.reassign[index],
+		members: tenantMatrix.members.includes(role),
+		audit: tenantMatrix.audit.includes(role),
+		billing: tenantMatrix.billing.includes(role),
+	}));
+}

@@ -161,3 +161,54 @@ test("Staging email child requires delivery settings without access to object st
 		/EMAIL_RUNNER/,
 	);
 });
+
+test("Dedicated console binds root and privileged endpoints to the configured host", async () => {
+	const { Hono } = await import("hono");
+	const { adminHost, hostGuard } = await import(
+		"../../apps/api/src/admin-host.ts"
+	);
+	const host = "84f3c11db9ff.example.org";
+	const publicHost = "crm.example.org";
+	assert.throws(() => adminHost({ APP_ENV: "production" }), /ADMIN_HOST/);
+	assert.throws(() => adminHost({ ADMIN_HOST: "*.example.org" }), /ADMIN_HOST/);
+	const app = new Hono();
+	app.use(
+		hostGuard(
+			adminHost({
+				ADMIN_HOST: host,
+				ALLOWED_ORIGINS: `https://${publicHost},https://${host}`,
+			}),
+		),
+	);
+	app.all("*", (c) => c.text("ok"));
+	async function status(h: string, path: string, origin?: string) {
+		return (
+			await app.request(`https://${h}${path}`, {
+				headers: {
+					host: h,
+					"X-Forwarded-Host": host,
+					...(origin ? { Origin: origin } : {}),
+				},
+			})
+		).status;
+	}
+	for (const path of ["/admin", "/admin/", "/admin/orders"]) {
+		assert.equal(await status(host, path), 404);
+		assert.equal(await status(publicHost, path), 404);
+	}
+	for (const path of [
+		"/api/v1/operations",
+		"/api/v1/platform/members",
+		"/api/v1/platform/role",
+		"/api/v1/billing/pricing",
+		"/api/v1/billing/approve",
+	]) {
+		assert.equal(await status(publicHost, path), 404);
+		assert.equal(await status(host, path), 200);
+		assert.equal(await status(host, path, "https://crm.example.org"), 404);
+	}
+	assert.equal(await status(host, "/"), 200);
+	assert.equal(await status(host, "/orders"), 404);
+	assert.equal(await status(host, "/billing"), 404);
+	assert.equal(await status(publicHost, "/billing"), 200);
+});

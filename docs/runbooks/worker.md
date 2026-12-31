@@ -1,6 +1,6 @@
 # Handling failed jobs
 
-The platform operator owns dead jobs. Use a verified operator account with MFA. In Billing, open Worker queue. Check the oldest ready job, retries and dead jobs against worker logs. Record the affected time window, tenant IDs, job IDs, error kinds and last successful completion. Never copy payloads, credentials, email addresses or verification links into incident notes.
+The platform operator owns dead jobs. Use a verified operator account with MFA. In Admin → Overview, open Worker queue. Check the oldest ready job, retries and dead jobs against worker logs. Record the affected time window, tenant IDs, job IDs, error kinds and last successful completion. Never copy payloads, credentials, email addresses or verification links into incident notes.
 
 1. For an outage, restore connectivity or credentials and verify the provider health first. For a code defect, reproduce with synthetic data, deploy the tested correction and check both worker and API readiness.
 2. Check external outcomes using provider references before retrying an email, payment or file operation. A timeout alone does not prove failure. Escalate an uncertain outcome. Preserve the original idempotency key.

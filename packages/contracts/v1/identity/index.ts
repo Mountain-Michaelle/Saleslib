@@ -14,6 +14,7 @@ export const credentials = z.strictObject({
 	regenerate: z.optional(z.boolean()),
 });
 export const session = z.strictObject({
+	operator: z.optional(z.boolean()),
 	user_id: z.uuid(),
 	tenant_id: z.uuid(),
 	membership_id: z.uuid(),

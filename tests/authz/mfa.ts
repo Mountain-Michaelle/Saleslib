@@ -141,6 +141,9 @@ test("Authenticator enrollment, recovery and replay prevention", {
 		),
 	);
 	await page.getByRole("link", { name: "Billing" }).click();
+	await page.getByText("Active contacts").waitFor();
+	assert.equal(await page.getByText("API performance").count(), 0);
+	await page.goto(`${base}/admin`);
 	await page.getByRole("heading", { name: "API performance" }).waitFor();
 	await page.getByText(/rehearsal ·/).click();
 	const details = page.locator("details").filter({ hasText: "rehearsal" });

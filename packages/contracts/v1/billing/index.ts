@@ -70,3 +70,34 @@ export const queue = z.object({
 		}),
 	),
 });
+export const changeRole = z.strictObject({
+	id: z.uuid(),
+	role: z.enum(["admin", "manager", "rep", "read_only"]),
+	version: z.number().check(z.int(), z.minimum(1)),
+	password: z.string().check(z.minLength(1), z.maxLength(256)),
+});
+export const directory = z.object({
+	items: z.array(
+		z.object({
+			id: z.uuid(),
+			email: z.string(),
+			role: z.enum(["owner", "admin", "manager", "rep", "read_only"]),
+			status: z.string(),
+			operator: z.boolean(),
+			version: z.number(),
+		}),
+	),
+	next_cursor: z.nullable(z.uuid()),
+});
+const scope = z.enum(["all", "team", "own", "none"]);
+export const workspacePermissions = z.array(
+	z.object({
+		role: z.enum(["owner", "admin", "manager", "rep", "read_only"]),
+		read: scope,
+		edit: scope,
+		reassign: scope,
+		members: z.boolean(),
+		audit: z.boolean(),
+		billing: z.boolean(),
+	}),
+);

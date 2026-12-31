@@ -1,10 +1,12 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, Navigate } from "react-router";
+import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { copy } from "../../shared/messages.ts";
 import { Appearance, Brand, Button } from "../../shared/ui/index.tsx";
 import { useApp } from "../contexts/app/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
 
+const Admin = lazy(() => import("../../features/admin/index.tsx"));
+const dedicated = !!document.querySelector('meta[name="saleslib-console"]');
 const SignIn = lazy(() =>
 	import("../layouts/SignIn.tsx").then((m) => ({ default: m.SignIn })),
 );
@@ -13,6 +15,8 @@ const Recovery = lazy(() => import("../layouts/Recovery.tsx"));
 const Signup = lazy(() => import("../layouts/Signup.tsx"));
 const Workspace = lazy(() => import("../layouts/Workspace.tsx"));
 function Screen({ login }: { login: boolean }) {
+	const { pathname } = useLocation();
+	const consolePage = dedicated || pathname === "/admin";
 	const { status, refresh, session } = useAuth();
 	const { theme, change } = useApp();
 	const bar = (
@@ -47,12 +51,23 @@ function Screen({ login }: { login: boolean }) {
 			</Suspense>
 		);
 	if (!session)
-		return login ? (
+		return login || consolePage ? (
 			<Suspense fallback={bar}>
-				<SignIn bar={bar} />
+				<SignIn bar={bar} admin={consolePage} />
 			</Suspense>
 		) : (
 			<Navigate to="/sign-in" replace />
+		);
+	if (consolePage)
+		return (
+			<Suspense fallback={bar}>
+				<Admin
+					bar={bar}
+					dedicated={dedicated}
+					session={session}
+					key={session.membership_id}
+				/>
+			</Suspense>
 		);
 	return login ? (
 		<Navigate to="/" replace />
@@ -74,6 +89,7 @@ export const router = createBrowserRouter([
 	{ path: "/deals/:id?", element: <Screen login={false} /> },
 	{ path: "/transfers", element: <Screen login={false} /> },
 	{ path: "/lead-forms", element: <Screen login={false} /> },
+	{ path: "/admin", element: <Screen login={false} /> },
 	{ path: "/billing", element: <Screen login={false} /> },
 	{ path: "/notifications", element: <Screen login={false} /> },
 	{ path: "/activities/:id?", element: <Screen login={false} /> },
