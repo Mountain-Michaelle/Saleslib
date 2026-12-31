@@ -75,6 +75,37 @@ export async function firstAdminStatus(db: Database) {
 	return state.status as string;
 }
 
+// Public Actions logs must never include the address, claim link or job payload.
+export async function claimReport(db: Database, address: string) {
+	const email = credentials.shape.email.parse(address);
+	const row = (
+		await db.query(
+			`SELECT u.default_tenant_id AS tenant,p.claim_token, p.expires_at,
+ p.used_at IS NOT NULL AS claimed, u.email_verified_at IS NOT NULL AS verified
+ FROM crm.pilot_access p JOIN crm.users u USING(email) WHERE p.bootstrap AND p.email=$1`,
+			[email],
+		)
+	).rows[0];
+	if (!row) return null;
+	return tx(db, row.tenant, async (c) => {
+		const job = (
+			await c.query(
+				`SELECT status,attempts,completed_at FROM crm.outbox_events
+ WHERE tenant_id=$1 AND type='auth.verify' AND dedupe_key=$2`,
+				[row.tenant, row.claim_token],
+			)
+		).rows[0];
+		return {
+			claimed: row.claimed,
+			verified: row.verified,
+			expires: row.expires_at,
+			job: job?.status ?? "missing",
+			attempts: job?.attempts,
+			completed: job?.completed_at,
+		};
+	});
+}
+
 async function staging(claim: boolean) {
 	const env = process.env;
 	let phase = "GitHub Actions on main";
@@ -96,7 +127,15 @@ async function staging(claim: boolean) {
 			phase = "Neon migration role and schema";
 			const status = await firstAdminStatus(db);
 			console.log("First administrator status", status);
-			if (!claim) return;
+			if (!claim) {
+				if (status !== "available" && env.FIRST_ADMIN_EMAIL) {
+					phase = "configured first administrator and email job";
+					const report = await claimReport(db, env.FIRST_ADMIN_EMAIL);
+					if (!report) throw Error();
+					console.log("Claim report", JSON.stringify(report));
+				}
+				return;
+			}
 			phase = "first administrator already reserved";
 			if (status !== "available") throw Error();
 			phase = "FIRST_ADMIN_EMAIL";

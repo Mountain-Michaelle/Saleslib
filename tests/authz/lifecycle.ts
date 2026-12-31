@@ -17,7 +17,11 @@ import { chromium } from "@playwright/test";
 import { tick } from "@saleslib/core/daily";
 import { processMaintenance } from "@saleslib/core/maintenance";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
-import { bootstrap, firstAdminStatus } from "../../infra/createsuperuser.ts";
+import {
+	bootstrap,
+	claimReport,
+	firstAdminStatus,
+} from "../../infra/createsuperuser.ts";
 import { offboard, preview } from "../../infra/offboard.ts";
 import { activate, verification } from "../../packages/core/identity/signup.ts";
 
@@ -41,6 +45,8 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 	assert.equal(await firstAdminStatus(db), "available");
 	await bootstrap(db, email, password);
 	assert.equal(await firstAdminStatus(db), "pending");
+	assert.equal((await claimReport(db, email))?.job, "pending");
+	assert.equal(await claimReport(db, "unrelated@example.org"), null);
 	await assert.rejects(bootstrap(db, `${randomUUID()}@example.org`, password));
 	const row = (
 		await db.query(
@@ -93,6 +99,9 @@ test("Single operator claim, hold, retention, file cleanup and deletion replay",
 	await page.getByRole("button", { name: "Claim access" }).click();
 	await page.waitForURL(`${base}/sign-in`);
 	assert.equal(await firstAdminStatus(db), "active");
+	const report = await claimReport(db, email);
+	assert.ok(report?.claimed && report.verified && report.job === "done");
+	assert.ok(!JSON.stringify(report).includes(email));
 	assert.equal(await activate(api, input, "127.0.0.1"), 400);
 	assert.equal(
 		(
