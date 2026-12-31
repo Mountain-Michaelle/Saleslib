@@ -679,7 +679,7 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await filter.selectOption("");
 	await ui.getByRole("link", { name: "Workspace" }).click();
 	const second = await context.newPage();
-	await second.goto(base);
+	await second.goto(`${base}/workspace`);
 	await second
 		.getByText("Audit log", { exact: true })
 		.first()

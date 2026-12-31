@@ -20,6 +20,7 @@ try {
 	});
 	const url = new URL("http://127.0.0.1");
 	url.port = JSON.parse(first).port;
+	url.pathname = "/sign-in";
 	assert.ok(url.port);
 	chrome = await launch({
 		chromePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",

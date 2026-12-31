@@ -184,6 +184,16 @@ test("Owner signup, verification and sign in", {
 	).rows[0].default_tenant_id;
 	const staff = randomUUID();
 	await tx(owner, tenant, async (c) => {
+		assert.equal(
+			(
+				await c.query(
+					"SELECT trial_ends_at BETWEEN now()+interval '6 days 23 hours' AND now()+interval '7 days' AS valid FROM crm.subscriptions",
+				)
+			).rows[0].valid,
+			true,
+		);
+	});
+	await tx(owner, tenant, async (c) => {
 		await c.query(
 			"INSERT INTO crm.users(id,email,password_hash,default_tenant_id,status,email_verified_at) VALUES($1,$2,'test',$3,'active',now())",
 			[staff, `${staff}@example.org`, tenant],

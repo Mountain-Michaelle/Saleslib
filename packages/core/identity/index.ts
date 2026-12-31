@@ -383,3 +383,4 @@ export {
 	googleIdentity,
 	googleStart,
 } from "./google.ts";
+export { trialDays } from "./signup.ts";

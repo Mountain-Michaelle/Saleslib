@@ -84,7 +84,7 @@ function Screen({ login }: { login: boolean }) {
 			</Suspense>
 		);
 	return login ? (
-		<Navigate to="/" replace />
+		<Navigate to="/workspace" replace />
 	) : (
 		<Suspense fallback={<p role="status">{copy.loading}</p>}>
 			<Workspace bar={bar} />
@@ -98,6 +98,7 @@ export const router = createBrowserRouter([
 	{ path: "/verify-email", element: <Screen login /> },
 	{ path: "/sign-in", element: <Screen login /> },
 	{ path: "/", element: <Screen login={false} /> },
+	{ path: "/workspace", element: <Screen login={false} /> },
 	{ path: "/contacts/:id?", element: <Screen login={false} /> },
 	{ path: "/accounts/:id?", element: <Screen login={false} /> },
 	{ path: "/deals/:id?", element: <Screen login={false} /> },
@@ -113,5 +114,5 @@ export const router = createBrowserRouter([
 	{ path: "/tags/:id?", element: <Screen login={false} /> },
 	{ path: "/lead-sources/:id?", element: <Screen login={false} /> },
 	{ path: "/tenant-settings/:id?", element: <Screen login={false} /> },
-	{ path: "*", element: <Navigate to="/" replace /> },
+	{ path: "*", element: <Navigate to="/workspace" replace /> },
 ]);

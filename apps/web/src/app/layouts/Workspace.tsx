@@ -211,7 +211,7 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 				{failed && <p role="alert">{copy.network}</p>}
 				<nav className={css.tabs} aria-label="Navigation">
 					{[
-						["/", copy.back],
+						["/workspace", copy.back],
 						["/contacts", copy.contacts],
 						["/accounts", "Accounts"],
 						["/deals", "Deals"],
@@ -228,7 +228,7 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 							: []),
 						["/pipelines", "Settings"],
 					].map(([url, label]) => (
-						<NavLink end={url === "/"} key={url} to={url}>
+						<NavLink end={url === "/workspace"} key={url} to={url}>
 							{label}
 						</NavLink>
 					))}
@@ -258,7 +258,7 @@ export default function Workspace({ bar }: { bar: ReactNode }) {
 						tenant={session.tenant_id}
 						role={session.role}
 					/>
-				) : path !== "/" ? (
+				) : path !== "/workspace" ? (
 					<Records />
 				) : (
 					<>

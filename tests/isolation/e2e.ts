@@ -81,7 +81,7 @@ test("live Chromium checks readiness, failure and recovery", {
 	});
 	t.after(() => browser.close());
 	const page = await browser.newPage();
-	const shell = await page.goto(base);
+	const shell = await page.goto(`${base}/sign-in`);
 	assert.equal(shell?.headers()["cache-control"], "no-store");
 	const entry = await page
 		.locator('script[type="module"][src]')

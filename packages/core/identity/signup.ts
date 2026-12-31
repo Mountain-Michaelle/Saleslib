@@ -189,7 +189,7 @@ export async function activate(
 		timeCost: 2,
 		parallelism: 1,
 	});
-	const days = Number(process.env.TRIAL_DAYS ?? 14);
+	const days = trialDays();
 	if (!Number.isInteger(days) || days <= 0 || days > 3650) return 503;
 	return tx(db, r.default_tenant_id, async (c) => {
 		if (
@@ -329,4 +329,8 @@ export function weak(password: string) {
 	return /^(?:password|letmein|qwerty|123456|admin|welcome|iloveyou|saleslib)|^(.)\1+$/i.test(
 		password,
 	);
+}
+
+export function trialDays() {
+	return Number(process.env.TRIAL_DAYS ?? 7);
 }

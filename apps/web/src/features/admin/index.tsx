@@ -117,7 +117,7 @@ export default function Admin({
 					Sign in with a platform operator account and complete multi-factor
 					authentication.
 				</p>
-				{!dedicated && <a href="/">Back to workspace</a>}
+				{!dedicated && <a href="/workspace">Back to workspace</a>}
 				{actions}
 			</main>
 		);
@@ -158,7 +158,7 @@ export default function Admin({
 						))}
 					</nav>
 					<div className={css.footer}>
-						{!dedicated && <a href="/">← Workspace</a>}
+						{!dedicated && <a href="/workspace">← Workspace</a>}
 						{actions}
 					</div>
 				</aside>

@@ -10,9 +10,10 @@ export async function checkPublicSite(browser: Browser, base: string) {
 		const page = await context.newPage();
 		page.setDefaultTimeout(5000);
 		for (const [path, title] of [
-			["about", "Saleslib"],
+			["", "Saleslib | Sales CRM"],
+			["about", "About Saleslib"],
 			["privacy", "Privacy Policy"],
-			["terms", "Terms of Service"],
+			["terms-of-service", "Terms of Service"],
 		]) {
 			const response = await page.goto(`${base}/${path}`);
 			assert.equal(response?.status(), 200);
@@ -20,11 +21,23 @@ export async function checkPublicSite(browser: Browser, base: string) {
 			assert.ok((await page.title()).includes(title));
 			assert.ok((await page.locator("main").innerText()).includes("Saleslib"));
 			assert.equal(await page.locator("script").count(), 0);
-			for (const link of ["privacy", "terms"])
+			for (const link of ["privacy", "terms-of-service"])
 				assert.equal(
 					await page.locator(`footer a[href="/${link}"]`).count(),
 					1,
 				);
+			if (!path) {
+				assert.equal(
+					await page
+						.getByRole("link", { name: "Start your 7-day free trial" })
+						.count(),
+					2,
+				);
+				assert.equal(
+					await page.locator("header a[href='/sign-in']").count(),
+					1,
+				);
+			}
 			if (path === "privacy")
 				assert.match(await page.locator("#google").innerText(), /Limited Use/);
 			assert.equal(
@@ -34,6 +47,9 @@ export async function checkPublicSite(browser: Browser, base: string) {
 				true,
 			);
 		}
+		const old = await page.request.get(`${base}/terms`, { maxRedirects: 0 });
+		assert.equal(old.status(), 308);
+		assert.equal(old.headers().location, "/terms-of-service");
 		assert.deepEqual(await context.cookies(), []);
 	} finally {
 		await context.close();

@@ -85,7 +85,8 @@ const root = "apps/web/dist";
 app.route("/", statusPage(check));
 app.get("/status.css", serveStatic({ root }));
 app.get("/site.css", serveStatic({ root }));
-app.route("/", publicSite());
+app.get("/landing.css", serveStatic({ root }));
+
 app.get(
 	"/assets/*",
 	serveStatic({
@@ -111,8 +112,9 @@ else
 			),
 		);
 	});
+app.route("/", publicSite());
 for (const path of [
-	"/",
+	"/workspace",
 	"/billing",
 	"/lead-forms",
 	"/forgot-password",

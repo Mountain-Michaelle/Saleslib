@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
+import { landing } from "./landing.ts";
 
 const contact = html`<a href="mailto:support@saleslip.com">support@saleslip.com</a>`;
 const pages = {
 	about: {
-		title: "Saleslib",
+		title: "About Saleslib",
 		heading: "Keep your sales team on the same page.",
 		intro:
 			"Saleslib is a customer relationship management (CRM) workspace for teams that need to track leads, manage deals and follow up with customers.",
@@ -45,7 +46,7 @@ const pages = {
  <p>Write to ${contact} with your account email and workspace name. We may verify your identity or refer requests about customer records to the workspace owner. Never send passwords or recovery codes.</p>
  <p>We will publish changes here and notify affected users of material changes as required by law.</p></section>`,
 	},
-	terms: {
+	"terms-of-service": {
 		title: "Terms of Service",
 		heading: "Terms of Service",
 		intro:
@@ -67,13 +68,15 @@ const pages = {
 };
 export function publicSite() {
 	const app = new Hono();
+	app.get("/", (c) => c.html(landing()));
+	app.get("/terms", (c) => c.redirect("/terms-of-service", 308));
 	for (const [path, page] of Object.entries(pages)) {
 		app.get(`/${path}`, (c) =>
 			c.html(html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <title>${path === "about" ? "Saleslib | Sales CRM" : `${page.title} | Saleslib`}</title><meta name="description" content="${page.intro}"><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/site.css"></head>
- <body><header><a class="brand" href="/about"><img src="/mark.svg" width="26" height="26" alt="">Saleslib</a><a href="/sign-in">Sign in →</a></header>
+ <title>${`${page.title} | Saleslib`}</title><meta name="description" content="${page.intro}"><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/site.css"></head>
+ <body><header><a class="brand" href="/"><img src="/mark.svg" width="26" height="26" alt="">Saleslib</a><a href="/sign-in">Sign in →</a></header>
  <main><div class="kicker">${path === "about" ? "Sales CRM" : "Effective December 31, 2026"}</div><h1>${page.heading}</h1><p class="intro">${page.intro}</p>${page.content}</main>
- <footer><nav aria-label="Saleslib"><a href="/about">About Saleslib</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></nav></footer></body></html>`),
+ <footer><nav aria-label="Saleslib"><a href="/about">About Saleslib</a><a href="/privacy">Privacy Policy</a><a href="/terms-of-service">Terms of Service</a></nav></footer></body></html>`),
 		);
 	}
 	return app;
