@@ -590,6 +590,19 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 	await button("Sign in").click();
 	await ui.getByText("Enter a valid work email.").waitFor();
 	await accessible();
+	await ui.getByLabel("Work email").fill(email);
+	await ui.locator("input[type=password]").fill(password);
+	await button("Sign in").click();
+	await ui.getByRole("timer").waitFor();
+	const deadline = () =>
+		ui.evaluate(() => sessionStorage.getItem("saleslib.login.retryAt"));
+	const until = await deadline();
+	assert.ok(until);
+	await ui.reload();
+	await ui.getByRole("timer").waitFor();
+	assert.equal(await deadline(), until);
+	assert.ok(await button("Sign in").isDisabled());
+	await button("Use another account").click();
 	await ui.getByLabel("Work email").fill("backup@example.org");
 	await button("Show password").click();
 	await button("Hide password").click();

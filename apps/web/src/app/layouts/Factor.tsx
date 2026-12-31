@@ -1,20 +1,24 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { ApiError, FactorStep } from "../../shared/api-client/index.ts";
+import { FactorStep } from "../../shared/api-client/index.ts";
 import { Button, Field } from "../../shared/ui/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
+import type { useLoginCooldown } from "./useLoginCooldown.tsx";
 
 type Step = FactorStep["step"];
 export default function Factor({
 	account,
+	cooldown,
 	step,
 	next,
 }: {
+	cooldown: ReturnType<typeof useLoginCooldown>;
 	account: { email: string; password: string };
 	step: Step;
 	next: (step?: Step) => void;
 }) {
 	const { login } = useAuth();
+
 	const [qr, show] = useState(""),
 		[problem, error] = useState(""),
 		[busy, set] = useState(false);
@@ -54,6 +58,7 @@ export default function Factor({
 			className="grid gap-4"
 			onSubmit={async (e) => {
 				e.preventDefault();
+				if (busy || cooldown.notice) return;
 				const fields = new FormData(e.currentTarget);
 				set(true);
 				error("");
@@ -65,12 +70,8 @@ export default function Factor({
 					});
 				} catch (e) {
 					if (e instanceof FactorStep) next(e.step);
-					else
-						error(
-							e instanceof ApiError && e.status === 429
-								? "Too many attempts. Try again in 15 minutes."
-								: "Use a fresh code or start again.",
-						);
+					else if (!cooldown.handle(e))
+						error("Use a fresh code or start again.");
 				} finally {
 					set(false);
 				}
@@ -120,10 +121,11 @@ export default function Factor({
 				/>
 			)}
 			{problem && <p role="alert">{problem}</p>}
-			<Button disabled={busy} type="submit">
+			{cooldown.notice}
+			<Button disabled={busy || !!cooldown.notice} type="submit">
 				Verify code
 			</Button>
-			<a href="/sign-in" className="underline text-center">
+			<a href={location.pathname} className="underline text-center">
 				Start again
 			</a>
 		</form>

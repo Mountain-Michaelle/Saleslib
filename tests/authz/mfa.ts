@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -83,8 +83,34 @@ test("Authenticator enrollment, recovery and replay prevention", {
 		(await page.request.get(`${base}/api/v1/sessions/current`)).status(),
 		401,
 	);
+	// Repeating a valid password challenge must not use any of the five failure slots.
+	for (let i = 0; i < 6; i++) {
+		const challenge = await page.request.post(`${base}/api/v1/sessions`, {
+			headers: { Origin: base, "X-CSRF": "1" },
+			data: { email, password },
+		});
+		assert.equal(challenge.status(), 202);
+	}
 	assert.equal((await attempt(first)).status(), 401);
 	await page.getByText("I’ve saved my codes").click();
+	for (let i = 0; i < 4; i++)
+		assert.equal((await attempt("invalid")).status(), 401);
+	const key = createHash("sha256").update(`email:${email}`).digest();
+	await owner.query(
+		"UPDATE crm.login_limits SET expires_at=now()+interval '4 seconds' WHERE key=$1",
+		[key],
+	);
+	const blocked = await attempt("invalid");
+	assert.equal(blocked.status(), 429);
+	assert.ok(Number(blocked.headers()["retry-after"]) <= 4);
+	await page.getByLabel("Verification code").fill("invalid");
+	await page.getByText("Verify code").click();
+	await page.getByRole("timer").waitFor();
+	assert.equal(await page.getByText("Verify code").isDisabled(), true);
+	await page
+		.locator('button[type="submit"]:enabled')
+		.waitFor({ timeout: 6500 });
+	assert.equal(await page.getByRole("timer").count(), 0);
 	await page.getByLabel("Verification code").fill(codes[0]);
 	await page.getByText("Verify code").click();
 	await page.getByRole("button", { name: "Sign out" }).waitFor();

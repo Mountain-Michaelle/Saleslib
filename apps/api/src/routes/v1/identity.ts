@@ -150,8 +150,8 @@ export function identityRoutes(
 			info(c),
 			getCookie(c, cookie),
 		);
-		if (result === "limited") {
-			c.header("Retry-After", "900");
+		if (result && "retryAfter" in result) {
+			c.header("Retry-After", String(result.retryAfter));
 			return deny(c, 429, "rate_limited");
 		}
 		if (!result) return deny(c, 401, "invalid_credentials");

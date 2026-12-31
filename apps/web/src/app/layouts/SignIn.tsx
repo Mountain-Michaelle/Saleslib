@@ -6,6 +6,7 @@ import { copy } from "../../shared/messages.ts";
 import { Button, Field, Icon } from "../../shared/ui/index.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
 import styles from "./identity.module.css";
+import { useLoginCooldown } from "./useLoginCooldown.tsx";
 
 const Factor = lazy(() => import("./Factor.tsx"));
 export function SignIn({
@@ -16,15 +17,18 @@ export function SignIn({
 	admin?: boolean;
 }) {
 	const { login, status } = useAuth();
+	const cooldown = useLoginCooldown();
 	const [step, next] = useState<FactorStep["step"]>();
 	const [problem, setProblem] = useState("");
 	const {
 		register,
+		reset,
 		getValues,
 		handleSubmit,
 		formState: { errors, isSubmitting },
 	} = useForm<{ email: string; password: string }>();
 	const submit = handleSubmit(async (data) => {
+		if (cooldown.notice || isSubmitting) return;
 		setProblem("");
 		try {
 			await login(data);
@@ -33,13 +37,12 @@ export function SignIn({
 				next(error.step);
 				return;
 			}
+			if (cooldown.handle(error)) return;
 			setProblem(
 				error instanceof ApiError
-					? error.status === 429
-						? copy.limited
-						: error.status === 401
-							? copy.invalid
-							: copy.network
+					? error.status === 401
+						? copy.invalid
+						: copy.network
 					: copy.network,
 			);
 		}
@@ -51,7 +54,12 @@ export function SignIn({
 				<section className={styles.form}>
 					{step ? (
 						<Suspense fallback={<p role="status">Loading…</p>}>
-							<Factor step={step} next={next} account={getValues()} />
+							<Factor
+								cooldown={cooldown}
+								step={step}
+								next={next}
+								account={getValues()}
+							/>
 						</Suspense>
 					) : (
 						<>
@@ -87,8 +95,24 @@ export function SignIn({
 									})}
 								/>
 								{problem && <p role="alert">{problem}</p>}
+								{cooldown.notice}
+								{cooldown.notice && (
+									<Button
+										type="button"
+										className="underline"
+										onClick={() => {
+											reset({ email: "", password: "" });
+											cooldown.clear();
+										}}
+									>
+										Use another account
+									</Button>
+								)}
 								<div className="mt-1">
-									<Button type="submit" disabled={isSubmitting}>
+									<Button
+										type="submit"
+										disabled={isSubmitting || !!cooldown.notice}
+									>
 										{isSubmitting ? copy.pending : copy.signin}
 										<Icon name="arrow" />
 									</Button>

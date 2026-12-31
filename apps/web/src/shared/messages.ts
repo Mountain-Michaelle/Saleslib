@@ -39,7 +39,6 @@ export const copy = {
 	badEmail: "Enter a valid work email.",
 	missing: "Enter your password.",
 	network: "Couldn’t reach Saleslib. Check your connection and try again.",
-	limited: "Too many attempts. Try again in 15 minutes.",
 	loading: "Checking your session…",
 	retry: "Try again",
 	signout: "Sign out",

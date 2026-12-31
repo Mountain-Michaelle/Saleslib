@@ -30,6 +30,56 @@ export async function consume(db: Database, key: string, limit: number) {
 	);
 	return rows[0].attempts <= limit;
 }
+// Reserve both slots before hashing so concurrent guesses cannot bypass the limit.
+// Roll back both counters if either window is full. Never hold locks during Argon2.
+async function reserveLogin(db: Database, ip: string, email: string) {
+	const keys = [digest(`ip:${ip}`), digest(`email:${email}`)];
+	const client = await db.connect();
+	try {
+		await client.query("BEGIN");
+		const { rows } = await client.query<{
+			ip: boolean;
+			window_end: string;
+			retry: number;
+		}>(
+			`
+ INSERT INTO crm.login_limits AS l(key,attempts,expires_at)
+ VALUES ($1,1,now()+interval '15 minutes'),($2,1,now()+interval '15 minutes')
+ ON CONFLICT(key) DO UPDATE SET
+ attempts=CASE WHEN l.expires_at<=now() THEN 1 ELSE l.attempts+1 END,
+ expires_at=CASE WHEN l.expires_at<=now() OR l.attempts=0 THEN excluded.expires_at ELSE l.expires_at END
+ RETURNING key=$1 AS ip,expires_at::text AS window_end,
+ CASE WHEN attempts > (CASE WHEN key=$1 THEN 20 ELSE 5 END)
+ THEN greatest(1,ceil(extract(epoch from expires_at-clock_timestamp())))::int ELSE 0 END AS retry`,
+			keys,
+		);
+		const retryAfter = Math.max(...rows.map((r) => r.retry));
+		await client.query(retryAfter ? "ROLLBACK" : "COMMIT");
+		if (retryAfter) return { retryAfter };
+		// Match the original window so late completions cannot refund a newer attempt.
+
+		return {
+			async release(c: TenantQuery, signedIn: boolean) {
+				for (const [i, key] of keys.entries()) {
+					await c.query(
+						`UPDATE crm.login_limits SET attempts=CASE WHEN $3 THEN 0 ELSE greatest(0,attempts-1) END
+ WHERE key=$1 AND expires_at=$2`,
+						[
+							key,
+							rows.find((row) => row.ip === (i === 0))?.window_end,
+							signedIn && i === 1,
+						],
+					);
+				}
+			},
+		};
+	} catch (e) {
+		await client.query("ROLLBACK").catch(() => {});
+		throw e;
+	} finally {
+		client.release();
+	}
+}
 async function audit(
 	c: TenantQuery,
 	info: RequestInfo,
@@ -72,11 +122,12 @@ export function identity(db: Database, worker: Database) {
 		info: RequestInfo,
 		previous?: string,
 	) {
-		if (
-			!(await consume(db, `ip:${info.ip}`, 20)) ||
-			!(await consume(db, `email:${input.email}`, 5))
-		)
-			return "limited";
+		const { release, retryAfter } = await reserveLogin(
+			db,
+			info.ip,
+			input.email,
+		);
+		if (!release) return { retryAfter };
 		const {
 			rows: [user],
 		} = await db.query(
@@ -90,8 +141,8 @@ export function identity(db: Database, worker: Database) {
 		if (user && valid) {
 			const result = await tx(db, user.default_tenant_id, async (c) => {
 				const updated = await c.query(
-					`UPDATE crm.users SET last_login_at=now(),updated_at=now(),version=version+1
- WHERE id=$1 AND version=$2 AND status='active' AND email_verified_at IS NOT NULL`,
+					`SELECT id FROM crm.users
+ WHERE id=$1 AND version=$2 AND status='active' AND email_verified_at IS NOT NULL FOR UPDATE`,
 					[user.id, user.version],
 				);
 				if (!updated.rowCount) throw Error("Concurrent identity change");
@@ -99,7 +150,12 @@ export function identity(db: Database, worker: Database) {
 				if (!who) throw new InactiveMembership();
 				const proof = await factor(c, who, input, info.requestId);
 				if (proof === null) return null;
+				await release(c, typeof proof !== "object");
 				if (typeof proof === "object") return proof;
+				await c.query(
+					"UPDATE crm.users SET last_login_at=now(),updated_at=now(),version=version+1 WHERE id=$1",
+					[user.id],
+				);
 				if (previous)
 					await c.query(
 						"UPDATE crm.sessions SET revoked_at=now(),revoked_reason='rotation' WHERE token_hash=$1 AND user_id=$2 AND revoked_at IS NULL",
@@ -121,9 +177,6 @@ export function identity(db: Database, worker: Database) {
 					],
 				);
 				await audit(c, info, who, "session.login", created.id);
-				await c.query("UPDATE crm.login_limits SET attempts=0 WHERE key=$1", [
-					digest(`email:${input.email}`),
-				]);
 				if (proof)
 					who.operator = (
 						await c.query("SELECT crm.is_operator($1) ok", [who.membership_id])
