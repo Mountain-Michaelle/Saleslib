@@ -5,6 +5,7 @@ import { GoogleButton } from "../../features/onboarding/Google.tsx";
 import { ApiError, FactorStep } from "../../shared/api-client/index.ts";
 import { copy } from "../../shared/messages.ts";
 import { Button, Field, Icon } from "../../shared/ui/index.tsx";
+import { LegalLinks } from "../../shared/ui/LegalLinks.tsx";
 import { useAuth } from "../contexts/auth/index.tsx";
 import styles from "./identity.module.css";
 import { useLoginCooldown } from "./useLoginCooldown.tsx";
@@ -148,6 +149,7 @@ export function SignIn({
 								<Icon name="lock" />
 								{copy.note}
 							</p>
+							{!admin && <LegalLinks />}
 						</>
 					)}
 				</section>

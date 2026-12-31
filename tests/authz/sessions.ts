@@ -16,6 +16,7 @@ import {
 } from "@saleslib/core/crm";
 import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { build } from "vite";
+import { checkPublicSite } from "./public-site.ts";
 
 test("Chromium: verified login, isolation, fresh permissions, audit and revocation", {
 	timeout: 60000,
@@ -116,6 +117,7 @@ test("Chromium: verified login, isolation, fresh permissions, audit and revocati
 		executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
 	});
 	t.after(() => browser.close());
+	await checkPublicSite(browser, base);
 	const page = await browser.newPage();
 	// A same-origin blank document for native browser fetch. No API request is intercepted.
 	await page.route(`${base}/fixture`, (route) =>

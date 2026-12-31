@@ -26,6 +26,7 @@ import { adminHost, hostGuard } from "./admin-host.ts";
 import { startEmailWorker } from "./email-worker.ts";
 import { request } from "./middleware/request.ts";
 import { health } from "./routes/health.ts";
+import { publicSite } from "./routes/public/site.ts";
 import { statusPage } from "./routes/status.ts";
 import { identityRoutes } from "./routes/v1/identity.ts";
 
@@ -83,6 +84,8 @@ app.route("/", health(check));
 const root = "apps/web/dist";
 app.route("/", statusPage(check));
 app.get("/status.css", serveStatic({ root }));
+app.get("/site.css", serveStatic({ root }));
+app.route("/", publicSite());
 app.get(
 	"/assets/*",
 	serveStatic({

@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import Wizard from "../../features/onboarding/Wizard.tsx";
 import { ApiError, request } from "../../shared/api-client/index.ts";
 import { Button, Field } from "../../shared/ui/index.tsx";
+import { LegalLinks } from "../../shared/ui/LegalLinks.tsx";
 import styles from "./identity.module.css";
 export default function Signup({ bar }: { bar: ReactNode }) {
 	const verify = location.pathname === "/verify-email";
@@ -105,6 +106,7 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 					<a className="block mt-5 underline text-center" href="/sign-in">
 						Back to sign in
 					</a>
+					<LegalLinks />
 				</section>
 			</div>
 		</main>
