@@ -29,6 +29,12 @@ export async function checkPublicSite(browser: Browser, base: string) {
 			if (!path) {
 				assert.equal(
 					await page
+						.locator('head meta[name="google-site-verification"]')
+						.getAttribute("content"),
+					"QEEPHa_JLUa_lWfOI8gZl-DlGLjU84plSMZBDapxtPg",
+				);
+				assert.equal(
+					await page
 						.getByRole("link", { name: "Start your 7-day free trial" })
 						.count(),
 					2,

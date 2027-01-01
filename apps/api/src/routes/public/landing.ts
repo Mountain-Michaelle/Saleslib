@@ -32,6 +32,7 @@ export function landing() {
 	const trial = html`<a class="cta" href="/signup">Start your ${days}-day free trial <span aria-hidden="true">→</span></a>`;
 	const brand = html`<a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">Saleslib</a>`;
 	return html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="google-site-verification" content="QEEPHa_JLUa_lWfOI8gZl-DlGLjU84plSMZBDapxtPg" />
  <title>Saleslib | Sales CRM for teams</title><meta name="description" content="Track deals, manage contacts and plan your next follow-up with Saleslib CRM. Start a ${days}-day free trial.">
  <link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/landing.css"></head>
  <body class="home"><header>${brand}<nav aria-label="Main"><a href="#features">Features</a><a href="/about">About</a><a href="#questions">FAQ</a></nav>
