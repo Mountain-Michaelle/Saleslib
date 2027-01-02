@@ -2,7 +2,7 @@ import { credentials } from "@saleslib/contracts/v1/identity";
 import { useEffect, useState } from "react";
 import { ApiError, request } from "../../shared/api-client/index.ts";
 import { Button, Field } from "../../shared/ui/index.tsx";
-import { GoogleLabel, useGoogle } from "./Google.tsx";
+import { GoogleButton } from "./Google.tsx";
 import styles from "./onboarding.module.css";
 import Wizard from "./Wizard.tsx";
 
@@ -17,12 +17,11 @@ async function post(path: string, body: object) {
 }
 
 export function Start() {
-	const google = useGoogle();
 	const [email, change] = useState(""),
 		[sent, setSent] = useState(false),
-		[busy, setBusy] = useState<"email" | "google" | null>(null),
+		[busy, setBusy] = useState(false),
 		[problem, error] = useState("");
-	async function start(method: "google" | "email") {
+	async function startEmail() {
 		if (busy) return;
 		const parsed = credentials.shape.email.safeParse(email);
 		if (!parsed.success) {
@@ -30,16 +29,11 @@ export function Start() {
 			return;
 		}
 		change(parsed.data);
-		setBusy(method);
+		setBusy(true);
 		error("");
 		try {
-			if (method === "google") {
-				const { url } = await post("google/start", { email: parsed.data });
-				location.assign(url);
-			} else {
-				await post("signup", { email: parsed.data });
-				setSent(true);
-			}
+			await post("signup", { email: parsed.data });
+			setSent(true);
 		} catch (e) {
 			error(
 				e instanceof ApiError && e.status === 429
@@ -47,7 +41,7 @@ export function Start() {
 					: "Couldn’t start signup. Please try again.",
 			);
 		} finally {
-			setBusy(null);
+			setBusy(false);
 		}
 	}
 	return (
@@ -73,63 +67,43 @@ export function Start() {
 					</p>
 				</>
 			) : (
-				<form
-					className="grid gap-5"
-					onSubmit={(e) => {
-						e.preventDefault();
-						const { submitter } = e.nativeEvent as SubmitEvent;
-						void start(
-							submitter?.getAttribute("value") === "google"
-								? "google"
-								: "email",
-						);
-					}}
-				>
-					<Field
-						label="Work email"
-						type="email"
-						id="email"
-						name="email"
-						autoComplete="email"
-						placeholder="you@company.com"
-						value={email}
-						required
-						readOnly={!!busy}
-						maxLength={254}
-						onChange={(e) => {
-							change(e.target.value);
-							error("");
+				<div>
+					<GoogleButton />
+					<form
+						className="grid gap-5"
+						onSubmit={(e) => {
+							e.preventDefault();
+							void startEmail();
 						}}
-						error={problem}
-					/>
-					<div className="grid gap-2">
-						<Button type="submit" value="email" disabled={!!busy}>
-							{busy === "email" ? "Sending link…" : "Continue with email"}
-						</Button>
-						<p className="text-sm text-[var(--muted)]">
-							We’ll email you a link to verify your address and set a password.
-						</p>
-					</div>
-					{google?.enabled && (
-						<div>
-							<div className={styles.or}>or</div>
-							<div className="grid gap-2">
-								<Button
-									type="submit"
-									value="google"
-									className={styles.google}
-									disabled={!!busy}
-								>
-									<GoogleLabel />
-								</Button>
-								<p className="text-sm text-[var(--muted)]">
-									Use the Google account for this email. No Saleslib password
-									needed.
-								</p>
-							</div>
+					>
+						<Field
+							label="Work email"
+							type="email"
+							id="email"
+							name="email"
+							autoComplete="email"
+							placeholder="you@company.com"
+							value={email}
+							required
+							readOnly={busy}
+							maxLength={254}
+							onChange={(e) => {
+								change(e.target.value);
+								error("");
+							}}
+							error={problem}
+						/>
+						<div className="grid gap-2">
+							<Button type="submit" disabled={busy}>
+								{busy ? "Sending link…" : "Continue with email"}
+							</Button>
+							<p className="text-sm text-[var(--muted)]">
+								We’ll email you a link to verify your address and set a
+								password.
+							</p>
 						</div>
-					)}
-				</form>
+					</form>
+				</div>
 			)}
 		</div>
 	);

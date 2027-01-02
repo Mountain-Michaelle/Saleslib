@@ -9,7 +9,7 @@ import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
 import { connect, withTenantTransaction } from "@saleslib/db/gateway";
 import { TOTP } from "otpauth";
-import { beginSignup, profile } from "./onboarding.ts";
+import { profile } from "./onboarding.ts";
 
 test("Google workspace enrollment and returning owner keep MFA and tenant isolation", {
 	timeout: 50000,
@@ -74,25 +74,53 @@ test("Google workspace enrollment and returning owner keep MFA and tenant isolat
 	});
 	assert.equal(forged.status(), 401);
 	const headers = { Origin: base, "X-CSRF": "1" };
-	// Intercept only the external consent page. The app still sends its real
-	// request, saves its state cookie and checks the provider-signed callback.
-	await page.route("https://accounts.google.com/**", (route) =>
-		route.fulfill({ contentType: "text/html", body: "Google test consent" }),
+	// Older clients that explicitly bind a Google flow to an email must
+	// still reject a callback for a different account.
+	const bound = await page.request.post(`${base}/api/v1/google/start`, {
+		headers,
+		data: { email: "other@example.com" },
+	});
+	const boundParams = new URL((await bound.json()).url).searchParams;
+	await page.goto(
+		`${base}/api/v1/google/callback?state=${boundParams.get("state")}&code=${boundParams.get("nonce")}`,
 	);
-	async function signup(address: string) {
+	await page.getByText(/Google sign-in was cancelled/).waitFor();
+
+	// Stop at the app's redirect. Google can rewrite the query after navigation.
+	// Keep the original cookies and Location header for the signed test callback.
+	const startURL = `${base}/api/v1/google/start`;
+	await page.route(startURL, async (route) => {
+		const response = await route.fetch({ maxRedirects: 0 });
+		await route.fulfill({
+			response,
+			status: 200,
+			contentType: "text/html",
+			body: "Google test consent",
+		});
+	});
+	// Google signup must ignore the email form, even if its value is invalid.
+	for (const draft of ["invalid", ""]) {
 		await page.goto(`${base}/signup`);
-		await beginSignup(page, address);
-		await page.getByRole("button", { name: "Continue with Google" }).click();
-		await page.waitForURL("https://accounts.google.com/**");
-		const params = new URL(page.url()).searchParams;
-		assert.equal(params.get("login_hint"), address);
+		const field = page.getByLabel("Work email");
+		await field.fill(draft);
+		await page.getByRole("button", { name: "Continue with email" }).click();
+		assert.equal(
+			await field.evaluate((input: HTMLInputElement) => input.validity.valid),
+			false,
+		);
+		const redirect = page.waitForResponse(startURL);
+		await page.getByRole("link", { name: "Continue with Google" }).click();
+		const googleURL = new URL((await redirect).headers().location);
+		assert.equal(googleURL.origin, "https://accounts.google.com");
+		const params = googleURL.searchParams;
+		assert.equal(params.has("login_hint"), false);
+		assert.equal(params.get("prompt"), "select_account");
 		await page.goto(
 			`${base}/api/v1/google/callback?state=${params.get("state")}&code=${params.get("nonce")}`,
 		);
+		await page.getByLabel("Full name").waitFor();
+		assert.equal(await page.getByLabel("Work email").inputValue(), email);
 	}
-	await signup("other@example.com");
-	await page.getByText(/Google sign-in was cancelled/).waitFor();
-	await signup(email);
 	await profile(page, email);
 	assert.equal(await page.locator("input[type=password]").count(), 0);
 	await page.getByRole("button", { name: "Create workspace" }).click();

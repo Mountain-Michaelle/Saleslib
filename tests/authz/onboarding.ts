@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import type { Page } from "@playwright/test";
-export async function beginSignup(page: Page, email: string) {
+export async function onboard(page: Page, email: string) {
 	await page
 		.getByRole("button", { name: "Continue with email", exact: true })
 		.waitFor();
 	await page.getByLabel("Work email").fill(email);
 	assert.equal(await page.getByLabel("Workspace name").count(), 0);
-}
-export async function onboard(page: Page, email: string) {
-	await beginSignup(page, email);
 	await page
 		.getByRole("button", { name: "Continue with email", exact: true })
 		.click();

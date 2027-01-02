@@ -73,8 +73,8 @@ export function SignIn({
 								<>
 									{location.search === "?google=error" && (
 										<p role="alert">
-											Google sign-in was cancelled or unavailable. Choose the
-											Google account matching your work email or use email.
+											Google sign-in was cancelled or unavailable. Try again or
+											use email.
 										</p>
 									)}
 									<GoogleButton />
