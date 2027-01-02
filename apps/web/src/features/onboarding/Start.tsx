@@ -19,24 +19,26 @@ async function post(path: string, body: object) {
 export function Start() {
 	const google = useGoogle();
 	const [email, change] = useState(""),
-		[step, move] = useState<"email" | "choose" | "sent">("email"),
-		[busy, set] = useState(false),
+		[sent, setSent] = useState(false),
+		[busy, setBusy] = useState<"email" | "google" | null>(null),
 		[problem, error] = useState("");
-	function edit() {
-		error("");
-		move("email");
-	}
 	async function start(method: "google" | "email") {
 		if (busy) return;
-		set(true);
+		const parsed = credentials.shape.email.safeParse(email);
+		if (!parsed.success) {
+			error("Enter a valid email address.");
+			return;
+		}
+		change(parsed.data);
+		setBusy(method);
 		error("");
 		try {
 			if (method === "google") {
-				const { url } = await post("google/start", { email });
+				const { url } = await post("google/start", { email: parsed.data });
 				location.assign(url);
 			} else {
-				await post("signup", { email });
-				move("sent");
+				await post("signup", { email: parsed.data });
+				setSent(true);
 			}
 		} catch (e) {
 			error(
@@ -45,31 +47,42 @@ export function Start() {
 					: "Couldn’t start signup. Please try again.",
 			);
 		} finally {
-			set(false);
+			setBusy(null);
 		}
 	}
 	return (
 		<div className="grid gap-5">
 			<h1 aria-live="polite">
-				{step === "email"
-					? "Create your workspace"
-					: step === "choose"
-						? "Verify your email"
-						: "Check your inbox"}
+				{sent ? "Check your inbox" : "Create your workspace"}
 			</h1>
-			{step === "email" ? (
+			{sent ? (
+				<>
+					<div className={styles.summary}>
+						<strong className="break-all">{email}</strong>
+						<Button
+							className="block text-sm underline mt-1"
+							onClick={() => setSent(false)}
+						>
+							Change email
+						</Button>
+					</div>
+					<p>
+						For a new account, use the link within 30 minutes to set up your
+						workspace and password. Already registered? Sign in with your
+						existing account.
+					</p>
+				</>
+			) : (
 				<form
 					className="grid gap-5"
 					onSubmit={(e) => {
 						e.preventDefault();
-						const parsed = credentials.shape.email.safeParse(email);
-						if (!parsed.success) {
-							error("Enter a valid email address.");
-							return;
-						}
-						error("");
-						change(parsed.data);
-						move("choose");
+						const { submitter } = e.nativeEvent as SubmitEvent;
+						void start(
+							submitter?.getAttribute("value") === "google"
+								? "google"
+								: "email",
+						);
 					}}
 				>
 					<Field
@@ -81,58 +94,42 @@ export function Start() {
 						placeholder="you@company.com"
 						value={email}
 						required
+						readOnly={!!busy}
 						maxLength={254}
-						onChange={(e) => change(e.target.value)}
+						onChange={(e) => {
+							change(e.target.value);
+							error("");
+						}}
 						error={problem}
 					/>
-					<Button type="submit">Continue</Button>
-				</form>
-			) : (
-				<>
-					<div className={styles.summary}>
-						<strong className="break-all">{email}</strong>
-						<Button
-							className="block text-sm underline mt-1"
-							disabled={busy}
-							onClick={edit}
-						>
-							Change email
+					<div className="grid gap-2">
+						<Button type="submit" value="email" disabled={!!busy}>
+							{busy === "email" ? "Sending link…" : "Continue with email"}
 						</Button>
-					</div>
-					{step === "choose" ? (
-						<>
-							{google?.enabled && (
-								<>
-									<Button
-										className={styles.google}
-										disabled={busy}
-										onClick={() => start("google")}
-									>
-										<GoogleLabel />
-									</Button>
-									<p className="text-sm text-[var(--muted)]">
-										Choose the Google account that matches this email. No
-										Saleslib password needed.
-									</p>
-								</>
-							)}
-							<Button disabled={busy} onClick={() => start("email")}>
-								Send verification link
-							</Button>
-							<p className="text-sm text-[var(--muted)]">
-								Prefer email? Open the link and set a Saleslib password to
-								finish signup.
-							</p>
-							{problem && <p role="alert">{problem}</p>}
-						</>
-					) : (
-						<p>
-							For a new account, use the link within 30 minutes to set up your
-							workspace and password. Already registered? Sign in with your
-							existing account.
+						<p className="text-sm text-[var(--muted)]">
+							We’ll email you a link to verify your address and set a password.
 						</p>
+					</div>
+					{google?.enabled && (
+						<div>
+							<div className={styles.or}>or</div>
+							<div className="grid gap-2">
+								<Button
+									type="submit"
+									value="google"
+									className={styles.google}
+									disabled={!!busy}
+								>
+									<GoogleLabel />
+								</Button>
+								<p className="text-sm text-[var(--muted)]">
+									Use the Google account for this email. No Saleslib password
+									needed.
+								</p>
+							</div>
+						</div>
 					)}
-				</>
+				</form>
 			)}
 		</div>
 	);

@@ -43,6 +43,9 @@
 	color: var(--muted);
 	font-size: 13px;
 }
+form .or {
+	margin-top: 0;
+}
 .or:before,
 .or:after {
 	content: "";

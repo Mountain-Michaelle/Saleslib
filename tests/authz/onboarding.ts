@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import type { Page } from "@playwright/test";
 export async function beginSignup(page: Page, email: string) {
+	await page
+		.getByRole("button", { name: "Continue with email", exact: true })
+		.waitFor();
 	await page.getByLabel("Work email").fill(email);
 	assert.equal(await page.getByLabel("Workspace name").count(), 0);
-	await page.getByRole("button", { name: "Continue", exact: true }).click();
 }
 export async function onboard(page: Page, email: string) {
 	await beginSignup(page, email);
-	await page.getByText("Send verification link").click();
+	await page
+		.getByRole("button", { name: "Continue with email", exact: true })
+		.click();
 	await page.getByText("Check your inbox").waitFor();
 }
 export async function profile(page: Page, email: string) {
