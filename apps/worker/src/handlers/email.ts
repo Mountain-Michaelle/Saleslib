@@ -3,7 +3,6 @@ import { Rejection } from "@saleslib/core/crm";
 const messages: Record<string, string> = {
 	mfa_enrolled: "An authenticator was added to your Saleslib account",
 	mfa_recovery: "A Saleslib recovery code was used",
-	mfa_regenerated: "Your Saleslib recovery codes were replaced",
 	password_reset: "Your Saleslib password was changed",
 	"auth.reset": "Reset your Saleslib password",
 	"auth.verify": "Verify your Saleslib email",

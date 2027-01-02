@@ -88,7 +88,7 @@ export async function securityMail(
 export async function factor(
 	c: TenantQuery,
 	who: Who,
-	input: { email: string; code?: string; regenerate?: boolean },
+	input: { email: string; code?: string },
 	request: string,
 	stepUp = false,
 ) {
@@ -137,7 +137,7 @@ export async function factor(
 		(!cred.verified_at && Date.now() - cred.created_at.getTime() > 600000)
 	)
 		return null;
-	if (cred.verified_at && !input.regenerate && input.code.length === 20) {
+	if (cred.verified_at && input.code.length === 20) {
 		const result = await c.query(
 			"UPDATE crm.mfa_backup_codes SET used_at=now() WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL RETURNING id",
 			[user, hash(input.code.toLowerCase())],
@@ -167,7 +167,7 @@ export async function factor(
 		[cred.id, Math.floor(now / 30000) + delta],
 	);
 	if (!verified.rowCount) return null;
-	if (cred.verified_at && !input.regenerate) return true;
+	if (cred.verified_at) return true;
 	const codes = Array.from({ length: 10 }, () =>
 		randomBytes(10).toString("hex"),
 	);
@@ -179,11 +179,6 @@ export async function factor(
 		"INSERT INTO crm.mfa_backup_codes(user_id,code_hash) SELECT $1,unnest($2::bytea[])",
 		[user, codes.map(hash)],
 	);
-	await securityNotice(
-		c,
-		who,
-		cred.verified_at ? "mfa_regenerated" : "mfa_enrolled",
-		request,
-	);
+	await securityNotice(c, who, "mfa_enrolled", request);
 	return { challenge: "backup", codes } as const;
 }

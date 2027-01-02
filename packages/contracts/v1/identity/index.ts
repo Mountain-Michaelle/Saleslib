@@ -12,7 +12,6 @@ export const credentials = z.strictObject({
 	password: z.optional(z.string().check(z.minLength(1), z.maxLength(256))),
 	google: z.optional(z.enum(["login", "link"])),
 	code: z.optional(z.string().check(z.trim(), z.maxLength(24))),
-	regenerate: z.optional(z.boolean()),
 });
 export const session = z.strictObject({
 	operator: z.optional(z.boolean()),

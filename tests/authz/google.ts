@@ -191,6 +191,7 @@ test("Google workspace enrollment and returning owner keep MFA and tenant isolat
 	await auth();
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
 	await page.getByText("Two-step verification").waitFor();
+	assert.equal(await page.getByRole("checkbox").count(), 0);
 	await complete(codes[1]);
 	// Model a pre-existing password account. Email equality must not auto-link it.
 	await db.query(

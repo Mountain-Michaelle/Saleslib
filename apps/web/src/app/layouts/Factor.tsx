@@ -66,7 +66,6 @@ export default function Factor({
 					await login({
 						...account,
 						code: String(fields.get("code")),
-						regenerate: fields.has("replace"),
 					});
 				} catch (e) {
 					if (e instanceof FactorStep) next(e.step);
@@ -112,14 +111,6 @@ export default function Factor({
 				required
 				maxLength={20}
 			/>
-			{!setup && (
-				<Field
-					label="Replace recovery codes using my authenticator"
-					name="replace"
-					id="replace"
-					type="checkbox"
-				/>
-			)}
 			{problem && <p role="alert">{problem}</p>}
 			{cooldown.notice}
 			<Button disabled={busy || !!cooldown.notice} type="submit">

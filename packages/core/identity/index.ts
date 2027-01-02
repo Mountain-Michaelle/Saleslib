@@ -119,7 +119,6 @@ export function identity(db: Database, worker: Database) {
 			password?: string;
 			google?: "login" | "link";
 			code?: string;
-			regenerate?: boolean;
 		},
 		info: RequestInfo,
 		previous?: string,

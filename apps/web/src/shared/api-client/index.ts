@@ -81,7 +81,6 @@ export function signIn(
 		password?: string;
 		google?: "login" | "link";
 		code?: string;
-		regenerate?: boolean;
 	},
 	key = crypto.randomUUID(),
 	signal?: AbortSignal,

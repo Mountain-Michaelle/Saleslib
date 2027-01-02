@@ -92,6 +92,9 @@ test("Authenticator enrollment, recovery and replay prevention", {
 	}
 	assert.equal((await attempt(first)).status(), 401);
 	await page.getByText("I’ve saved my codes").click();
+	await page.getByText("Two-step verification").waitFor();
+	assert.equal(await page.locator("form input").count(), 1);
+	assert.equal(await page.getByLabel("Verification code").isVisible(), true);
 	for (let i = 0; i < 4; i++)
 		assert.equal((await attempt("invalid")).status(), 401);
 	const key = createHash("sha256").update(`email:${email}`).digest();
