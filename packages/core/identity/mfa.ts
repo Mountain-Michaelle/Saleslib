@@ -90,6 +90,7 @@ export async function factor(
 	who: Who,
 	input: { email: string; code?: string; regenerate?: boolean },
 	request: string,
+	stepUp = false,
 ) {
 	const user = who.user_id;
 	const {
@@ -98,6 +99,11 @@ export async function factor(
 		"SELECT id,secret_encrypted,verified_at,created_at FROM crm.mfa_credentials WHERE user_id=$1 AND revoked_at IS NULL FOR UPDATE",
 		[user],
 	);
+	if (
+		stepUp &&
+		(!cred?.verified_at || !input.code || !/^\d{6}$/.test(input.code))
+	)
+		return null;
 	if (!cred && !(await required(c, who))) return false;
 	if (!cred?.verified_at && !input.code) {
 		const id = randomUUID(),

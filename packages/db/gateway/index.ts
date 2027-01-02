@@ -142,7 +142,7 @@ export async function verify(pool: Pool, role: "sales_api" | "sales_worker") {
  OR (c.relname='teams' AND a.attname IN ('tenant_id','id','deleted_at'))
  OR (c.relname='team_members' AND a.attname IN ('tenant_id','team_id','membership_id')))))))
  AND (SELECT array_agg(version) FROM crm.schema_version)=
- CASE WHEN to_regclass('crm.problem_reports') IS NULL THEN ARRAY[13] WHEN to_regprocedure('crm.claim_check(bytea)') IS NULL THEN ARRAY[14] WHEN to_regclass('crm.maintenance_outbox') IS NULL THEN ARRAY[15] WHEN to_regprocedure('crm.change_member_role(bytea,uuid,integer,text,uuid)') IS NULL THEN ARRAY[16] WHEN to_regprocedure('crm.apply_onboarding()') IS NULL THEN ARRAY[17] ELSE ARRAY[18] END
+ CASE WHEN to_regclass('crm.problem_reports') IS NULL THEN ARRAY[13] WHEN to_regprocedure('crm.claim_check(bytea)') IS NULL THEN ARRAY[14] WHEN to_regclass('crm.maintenance_outbox') IS NULL THEN ARRAY[15] WHEN to_regprocedure('crm.change_member_role(bytea,uuid,integer,text,uuid)') IS NULL THEN ARRAY[16] WHEN to_regprocedure('crm.apply_onboarding()') IS NULL THEN ARRAY[17] WHEN to_regprocedure('crm.prepare_signup(bytea,jsonb)') IS NULL THEN ARRAY[18] ELSE ARRAY[19] END
  AND NOT EXISTS (
  SELECT FROM pg_class c WHERE relnamespace='crm'::regnamespace AND relkind IN ('r','p')
  AND (relowner <> 'migrator'::regrole OR (relname NOT IN ('mfa_credentials','mfa_backup_codes','maintenance_outbox','offboarding_routes','lead_routes','pilot_access','operators','auth_tokens','billing_events','schema_version','plans','plan_entitlements','currencies','sessions','users','security_events','login_limits') AND (

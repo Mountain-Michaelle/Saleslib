@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
 import {
 	activation,
+	googleActivation,
 	resetPassword,
 	resetRequest,
 	signup,
@@ -28,6 +29,19 @@ export function verification(id: string, reset = false) {
 		.update((reset ? "reset-password/" : "verify-email/") + id)
 		.digest("base64url");
 }
+export async function pendingEmail(db: Database, token: unknown) {
+	const value = activation.shape.token.safeParse(token);
+	if (!value.success) return;
+	const {
+		rows: [owner],
+	} = await db.query(
+		`SELECT u.email FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id
+ WHERE a.token_hash=$1 AND a.purpose='verify_email' AND a.used_at IS NULL AND a.expires_at>now()
+ AND a.onboarding->>'pending'='true' AND u.email_verified_at IS NULL AND u.status='locked' AND u.password_hash='pending'`,
+		[digest(value.data)],
+	);
+	return owner?.email as string | undefined;
+}
 export async function register(
 	db: Database,
 	body: unknown,
@@ -38,10 +52,24 @@ export async function register(
 		workspace?: unknown;
 		activation?: Record<string, unknown>;
 	};
-	const result = signup.safeParse(google ? submission?.workspace : body);
+	const start = google ? undefined : resetRequest.safeParse(body);
+	const result = signup.safeParse(
+		google
+			? submission?.workspace
+			: start?.success
+				? { ...start.data, name: "New workspace" }
+				: body,
+	);
 	if (!result.success) return 400;
 	const { name, email, profile } = result.data;
-	if (google && google.email !== email) return 400;
+	if (google && (google.email !== email || !profile)) return 400;
+	if (
+		google &&
+		(!process.env.ENCRYPTION_KEY ||
+			!(await db.query("SELECT crm.google_owner_allowed($1) ok", [email]))
+				.rows[0].ok)
+	)
+		return 503;
 	if (!process.env.SESSION_KEY) return 503;
 	if (!(await db.query("SELECT crm.can_register($1) ok", [email])).rows[0].ok)
 		return 202;
@@ -85,7 +113,11 @@ export async function register(
 				id,
 				user,
 				digest(verification(id)),
-				profile ? { ...profile, name } : null,
+				start?.success
+					? { pending: true, name }
+					: profile
+						? { ...profile, name }
+						: null,
 			],
 		);
 		if (!google) await enqueue(c, tenant, "auth.verify", id, { id });
@@ -110,7 +142,7 @@ export async function deliverVerification(
 	const {
 		rows: [row],
 	} = await db.query(
-		"SELECT u.email,u.password_hash='invited' staff,a.expires_at-a.created_at>=interval '23 hours' first_claim FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE a.id=$1 AND u.default_tenant_id=$2 AND a.token_hash=$3 AND a.used_at IS NULL AND a.expires_at>now() AND a.purpose=$4 AND (u.email_verified_at IS NULL)=($4='verify_email')",
+		"SELECT u.email,a.onboarding->>'pending'='true' onboarding,u.password_hash='invited' staff,a.expires_at-a.created_at>=interval '23 hours' first_claim FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE a.id=$1 AND u.default_tenant_id=$2 AND a.token_hash=$3 AND a.used_at IS NULL AND a.expires_at>now() AND a.purpose=$4 AND (u.email_verified_at IS NULL)=($4='verify_email')",
 		[
 			id,
 			j.tenant_id,
@@ -145,7 +177,7 @@ export async function deliverVerification(
 		row.email,
 		j.type,
 		j.id,
-		`${origin}/${reset ? "reset-password" : row.staff ? "verify-email?claim=member" : row.first_claim ? "verify-email?claim=first" : "verify-email"}#${verification(id, reset)}`,
+		`${origin}/${reset ? "reset-password" : row.staff ? "verify-email?claim=member" : row.first_claim ? "verify-email?claim=first" : row.onboarding ? "verify-email?claim=workspace" : "verify-email"}#${verification(id, reset)}`,
 	);
 }
 export async function activate(
@@ -154,11 +186,16 @@ export async function activate(
 	ip: string,
 	google?: GoogleIdentity,
 ) {
-	const parsed = activation.safeParse(body);
+	const parsed = google
+		? googleActivation.safeParse(body)
+		: activation.safeParse(body);
 	if (!parsed.success) return 400;
-	const { password, token, timezone, locale, currency } = parsed.data;
+	const { token, timezone, locale, currency } = parsed.data;
+	const local = google ? undefined : activation.parse(parsed.data);
+	const password = local?.password,
+		workspace = local?.workspace;
 	if (!(await consume(db, `activate:${ip}`, 20))) return 429;
-	if (weak(password)) return 422;
+	if (password !== undefined && weak(password)) return 422;
 	try {
 		new Intl.DateTimeFormat(locale, { timeZone: timezone });
 	} catch {
@@ -167,10 +204,14 @@ export async function activate(
 	const {
 		rows: [r],
 	} = await db.query(
-		"SELECT u.default_tenant_id,u.email,u.password_hash='invited' staff FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() AND u.email_verified_at IS NULL",
+		"SELECT u.default_tenant_id,u.email,a.onboarding->>'pending'='true' pending,u.password_hash='invited' staff FROM crm.auth_tokens a JOIN crm.users u ON u.id=a.user_id WHERE token_hash=$1 AND a.purpose='verify_email' AND used_at IS NULL AND expires_at>now() AND u.email_verified_at IS NULL",
 		[digest(token)],
 	);
 	if (!r || (google && (r.staff || google.email !== r.email))) return 400;
+	if (
+		r.pending ? !workspace?.profile || workspace.email !== r.email : !!workspace
+	)
+		return 400;
 	if (
 		(
 			await db.query(
@@ -181,14 +222,22 @@ export async function activate(
 		const claim = (
 			await db.query("SELECT crm.claim_check($1) secret", [digest(token)])
 		).rows[0].secret;
-		if (claim && (claim === "expired" || !(await verify(claim, password))))
+		if (
+			claim &&
+			(!password || claim === "expired" || !(await verify(claim, password)))
+		)
 			return 400;
 	}
-	const secret = await hash(password, {
-		memoryCost: 19456,
-		timeCost: 2,
-		parallelism: 1,
-	});
+	// Only the verified Google callback can create an identity without a local password.
+	if (!google && !password) return 400;
+	const secret =
+		password === undefined
+			? "google-only"
+			: await hash(password, {
+					memoryCost: 19456,
+					timeCost: 2,
+					parallelism: 1,
+				});
 	const days = trialDays();
 	if (!Number.isInteger(days) || days <= 0 || days > 3650) return 503;
 	return tx(db, r.default_tenant_id, async (c) => {
@@ -213,6 +262,16 @@ export async function activate(
 			await changeUsage(c, r.default_tenant_id, "seats", 1);
 			return 201;
 		}
+		if (
+			workspace &&
+			!(
+				await c.query("SELECT crm.prepare_signup($1,$2) ok", [
+					digest(token),
+					{ ...workspace.profile, name: workspace.name },
+				])
+			).rows[0].ok
+		)
+			return 400;
 		const {
 			rows: [{ member }],
 		} = await c.query("SELECT crm.activate_owner($1,$2,$3,$4,$5,$6) member", [
@@ -260,7 +319,7 @@ export async function forgot(db: Database, body: unknown, ip: string) {
 	const {
 		rows: [user],
 	} = await db.query(
-		"SELECT id,default_tenant_id FROM crm.users WHERE lower(email)=$1 AND email_verified_at IS NOT NULL AND status='active'",
+		"SELECT id,default_tenant_id FROM crm.users WHERE lower(email)=$1 AND email_verified_at IS NOT NULL AND status='active' AND password_hash<>'google-only'",
 		[email],
 	);
 	if (!user) return 202;
@@ -283,7 +342,7 @@ export async function reset(db: Database, body: unknown, ip: string) {
 	const {
 		rows: [u],
 	} = await db.query(
-		"SELECT u.id,u.default_tenant_id FROM crm.users u JOIN crm.auth_tokens a ON a.user_id=u.id WHERE a.purpose='reset_password' AND a.token_hash=$1 AND a.used_at IS NULL AND a.expires_at>now()",
+		"SELECT u.id,u.default_tenant_id FROM crm.users u JOIN crm.auth_tokens a ON a.user_id=u.id WHERE a.purpose='reset_password' AND u.password_hash<>'google-only' AND a.token_hash=$1 AND a.used_at IS NULL AND a.expires_at>now()",
 		[digest(token)],
 	);
 	if (!u) return 400;

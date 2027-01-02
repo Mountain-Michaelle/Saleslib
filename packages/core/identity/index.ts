@@ -139,13 +139,14 @@ export function identity(db: Database, worker: Database) {
 			`SELECT id,password_hash,default_tenant_id,version${input.google ? ",google_subject" : ""} FROM crm.users WHERE lower(email)=$1 AND status='active' AND email_verified_at IS NOT NULL`,
 			[input.email],
 		);
+		const googleOnly = user?.password_hash === "google-only";
 		const valid =
 			input.google === "login"
 				? !!google && user?.google_subject === google.subject
-				: await verify(
-						user?.password_hash ?? (await dummy),
+				: (await verify(
+						googleOnly ? await dummy : (user?.password_hash ?? (await dummy)),
 						input.password ?? "",
-					);
+					)) && !googleOnly;
 		if (user && valid && !(input.google === "link" && user.google_subject)) {
 			const result = await tx(db, user.default_tenant_id, async (c) => {
 				const updated = await c.query(
@@ -156,6 +157,7 @@ export function identity(db: Database, worker: Database) {
 				if (!updated.rowCount) throw Error("Concurrent identity change");
 				const who = await membership(c, user.id);
 				if (!who) throw new InactiveMembership();
+				if (user.password_hash === "google-only") who.googleOnly = true;
 				const proof = await factor(c, who, input, info.requestId);
 				if (proof === null) return null;
 				await release(c, typeof proof !== "object");
@@ -243,7 +245,7 @@ export function identity(db: Database, worker: Database) {
 			const {
 				rows: [s],
 			} = await c.query(
-				`SELECT s.id,s.user_id,s.active_membership_id,s.mfa_verified_at FROM crm.sessions s JOIN crm.users u ON u.id=s.user_id
+				`SELECT s.id,s.user_id,s.active_membership_id,s.mfa_verified_at,u.password_hash='google-only' google_only FROM crm.sessions s JOIN crm.users u ON u.id=s.user_id
  WHERE s.token_hash=$1 AND s.tenant_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active' AND u.email_verified_at IS NOT NULL`,
 				[key, binding.tenant_id],
 			);
@@ -262,6 +264,7 @@ export function identity(db: Database, worker: Database) {
 					).rowCount)
 			)
 				return null;
+			if (s.google_only) who.googleOnly = true;
 			if (s.mfa_verified_at && action !== "logout")
 				who.operator = (
 					await c.query("SELECT crm.is_operator($1) ok", [who.membership_id])
@@ -314,13 +317,32 @@ export function identity(db: Database, worker: Database) {
 		const result = await access(token, "session", info, undefined, false);
 		if (!result?.who || !(await consume(db, `export:${result.who.user_id}`, 5)))
 			return false;
+		if (result.who.googleOnly) {
+			if (!/^\d{6}$/.test(password)) return false;
+			return tx(
+				db,
+				result.who.tenant_id,
+				async (c) =>
+					(await factor(
+						c,
+						result.who,
+						{ email: "", code: password },
+						info.requestId,
+						true,
+					)) === true,
+			);
+		}
 		const user = (
 			await db.query(
 				"SELECT password_hash FROM crm.users WHERE id=$1 AND status='active'",
 				[result.who.user_id],
 			)
 		).rows[0];
-		return !!user && (await verify(user.password_hash, password));
+		return (
+			!!user &&
+			user.password_hash !== "google-only" &&
+			(await verify(user.password_hash, password))
+		);
 	}
 	async function operations(token: string, info: RequestInfo, body?: unknown) {
 		const result = await access(
@@ -369,13 +391,14 @@ export function identity(db: Database, worker: Database) {
 		confirm,
 		forgot: (body: unknown, ip: string) => forgot(db, body, ip),
 		reset: (body: unknown, ip: string) => reset(db, body, ip),
+		pendingEmail: (token: unknown) => pendingEmail(db, token),
 		signup: (body: unknown, ip: string) => register(db, body, ip),
 		activate: (body: unknown, ip: string) => activate(db, body, ip),
 	};
 }
 class InactiveMembership extends Error {}
 
-import { activate, forgot, register, reset } from "./signup.ts";
+import { activate, forgot, pendingEmail, register, reset } from "./signup.ts";
 
 export {
 	googleCallback,

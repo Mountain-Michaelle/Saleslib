@@ -19,7 +19,7 @@ import { connect, withTenantTransaction as tx } from "@saleslib/db/gateway";
 import { TOTP } from "otpauth";
 import { Webhook } from "standardwebhooks";
 import { claim, finish } from "../../packages/core/daily/queue.ts";
-import { onboard } from "./onboarding.ts";
+import { onboard, profile } from "./onboarding.ts";
 
 test("Owner signup, verification and sign in", {
 	timeout: 70000,
@@ -67,10 +67,32 @@ test("Owner signup, verification and sign in", {
 		)
 			break;
 	assert.ok(link);
+	const checkLink = () =>
+		page.request.post(`${base}/api/v1/signup/verify`, {
+			headers: { Origin: base, "X-CSRF": "1" },
+			data: { token: new URL(link).hash.slice(1) },
+		});
+	const expiry = (offset: string) =>
+		owner.query(
+			"UPDATE crm.auth_tokens a SET expires_at=now()+$2::interval FROM crm.users u WHERE a.user_id=u.id AND u.email=$1",
+			[email, offset],
+		);
+	await expiry("-1 second");
+	assert.equal((await checkLink()).status(), 400);
+	await expiry("30 minutes");
+	assert.equal((await checkLink()).status(), 200);
 	await page.goto(link);
+	await profile(page, email);
+	assert.equal(
+		await page
+			.locator("input[type=password]")
+			.evaluate((field: HTMLInputElement) => field.validity.valueMissing),
+		true,
+	);
 	await page.locator("input[type=password]").fill(password);
 	await page.getByText("Activate workspace").click();
 	await page.waitForURL(`${base}/sign-in`);
+	assert.equal((await checkLink()).status(), 400);
 	await page.getByLabel("Work email").fill(email);
 	await page.locator("input[type=password]").fill(password);
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();

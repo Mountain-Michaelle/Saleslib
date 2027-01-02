@@ -149,6 +149,25 @@ export function identityRoutes(
 		}
 		await next();
 	});
+	app.post("/google/start", async (c) => {
+		const email = credentials.shape.email.safeParse(
+			(await c.req.json<{ email?: unknown }>().catch(() => null))?.email,
+		);
+		if (!email.success) return deny(c, 400, "invalid_request");
+		const flow = await googleStart(email.data);
+		if (!flow) return deny(c, 503, "google_unavailable");
+		setCookie(c, googleCookie, "", { ...flags, maxAge: 0 });
+		setCookie(c, flowCookie, flow.cookie, { ...flags, maxAge: 600 });
+		c.header("Cache-Control", "no-store");
+		return c.json({ url: flow.url });
+	});
+	app.post("/signup/verify", async (c) => {
+		const email = await service.pendingEmail(
+			(await c.req.json<{ token?: unknown }>().catch(() => null))?.token,
+		);
+		c.header("Cache-Control", "no-store");
+		return email ? c.json({ email }) : deny(c, 400, "invalid_request");
+	});
 	app.get("/google/start", async (c) => {
 		const flow = await googleStart();
 		if (!flow) return deny(c, 503, "google_unavailable");

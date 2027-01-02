@@ -47,7 +47,7 @@ async function open(value: string, audience: string) {
 		})
 	).payload;
 }
-export async function googleStart() {
+export async function googleStart(expectedEmail = "") {
 	const cfg = config();
 	if (!cfg) return null;
 	const state = random(),
@@ -63,10 +63,14 @@ export async function googleStart() {
 		code_challenge_method: "S256",
 		code_challenge: createHash("sha256").update(verifier).digest("base64url"),
 		prompt: "select_account",
+		...(expectedEmail ? { login_hint: expectedEmail } : {}),
 	});
 	return {
 		url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
-		cookie: await seal({ state, nonce, verifier }, "google-state"),
+		cookie: await seal(
+			{ state, nonce, verifier, expectedEmail },
+			"google-state",
+		),
 	};
 }
 export async function googleCallback(
@@ -112,6 +116,8 @@ export async function googleCallback(
 	)
 		throw Error("Unverified Google identity");
 	const email = credentials.shape.email.parse(payload.email);
+	if (flow.expectedEmail && flow.expectedEmail !== email)
+		throw Error("Different Google account");
 	// Third-party mailbox ownership may have changed since Google first verified it.
 	if (!email.endsWith("@gmail.com") && !payload.hd)
 		throw Error("Verify using work email");

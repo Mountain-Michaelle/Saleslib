@@ -5,9 +5,11 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
+import { hash } from "@node-rs/argon2";
 import { chromium } from "@playwright/test";
 import { connect, withTenantTransaction } from "@saleslib/db/gateway";
 import { TOTP } from "otpauth";
+import { beginSignup, profile } from "./onboarding.ts";
 
 test("Google workspace enrollment and returning owner keep MFA and tenant isolation", {
 	timeout: 50000,
@@ -71,36 +73,65 @@ test("Google workspace enrollment and returning owner keep MFA and tenant isolat
 		data: { email, google: "login" },
 	});
 	assert.equal(forged.status(), 401);
-	await auth();
-	await page.getByLabel("Full name").waitFor();
-	assert.equal(await page.getByLabel("Work email").inputValue(), email);
-	const next = page.getByRole("button", { name: "Continue", exact: true });
-	await next.click();
-	await page.getByLabel("Workspace name").fill("Test sales team");
-	await page.getByLabel("Company size").selectOption("11–100");
-	await page.getByLabel("Job title").fill("Founder");
-	await next.click();
-	await page
-		.getByLabel("Primary CRM goal")
-		.selectOption("Track sales opportunities");
-	await page.getByLabel("Saleslib password").fill(password);
+	const headers = { Origin: base, "X-CSRF": "1" };
+	// Intercept only the external consent page. The app still sends its real
+	// request, saves its state cookie and checks the provider-signed callback.
+	await page.route("https://accounts.google.com/**", (route) =>
+		route.fulfill({ contentType: "text/html", body: "Google test consent" }),
+	);
+	async function signup(address: string) {
+		await page.goto(`${base}/signup`);
+		await beginSignup(page, address);
+		await page.getByRole("button", { name: "Continue with Google" }).click();
+		await page.waitForURL("https://accounts.google.com/**");
+		const params = new URL(page.url()).searchParams;
+		assert.equal(params.get("login_hint"), address);
+		await page.goto(
+			`${base}/api/v1/google/callback?state=${params.get("state")}&code=${params.get("nonce")}`,
+		);
+	}
+	await signup("other@example.com");
+	await page.getByText(/Google sign-in was cancelled/).waitFor();
+	await signup(email);
+	await profile(page, email);
+	assert.equal(await page.locator("input[type=password]").count(), 0);
 	await page.getByRole("button", { name: "Create workspace" }).click();
 	await page.getByText("Set up your authenticator").waitFor();
 
 	const {
 		rows: [owner],
 	} = await db.query(
-		"SELECT default_tenant_id AS id,google_subject FROM crm.users WHERE email=$1",
+		"SELECT default_tenant_id AS id,google_subject,password_hash FROM crm.users WHERE email=$1",
 		[email],
 	);
 	assert.ok(owner.google_subject);
+	assert.equal(owner.password_hash, "google-only");
+	const local = await page.request.post(`${base}/api/v1/sessions`, {
+		headers,
+		data: { email, password: "google-only" },
+	});
+	assert.equal(local.status(), 401);
+	const recovery = await page.request.post(`${base}/api/v1/forgot`, {
+		headers,
+		data: { email },
+	});
+	assert.equal(recovery.status(), 202);
+	assert.equal(
+		(
+			await db.query(
+				"SELECT 1 FROM crm.auth_tokens a JOIN crm.users u ON a.user_id=u.id WHERE u.email=$1 AND a.purpose='reset_password'",
+				[email],
+			)
+		).rowCount,
+		0,
+	);
 	await withTenantTransaction(db, owner.id, async (c) => {
 		const {
 			rows: [record],
 		} = await c.query("SELECT name,onboarding FROM crm.tenants");
-		assert.equal(record.name, "Test sales team");
-		assert.equal(record.onboarding.size, "11–100");
-		assert.equal(record.onboarding.role, "Founder");
+		assert.equal(record.name, "Commercial");
+		assert.equal(record.onboarding.size, "11–50");
+		assert.equal(record.onboarding.role, "Sales director");
 	});
 	await page.getByText("Enter a setup key instead").click();
 	const otp = new TOTP({ secret: await page.locator("code").innerText() });
@@ -119,15 +150,25 @@ test("Google workspace enrollment and returning owner keep MFA and tenant isolat
 		assert.equal((await response.json()).tenant_id, owner.id);
 	};
 	await complete(codes[0]);
+	const requestExport = (password: string) =>
+		page.request.post(`${base}/api/v1/exports`, {
+			headers: { ...headers, "Idempotency-Key": randomUUID() },
+			data: { kind: "contacts", password },
+		});
+	assert.equal((await requestExport(codes[3])).status(), 403);
+	const fresh = otp.generate({ timestamp: Date.now() + 30000 });
+	assert.ok((await requestExport(fresh)).ok());
+	assert.equal((await requestExport(fresh)).status(), 403);
 	await page.context().clearCookies();
 	await auth();
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
 	await page.getByText("Two-step verification").waitFor();
 	await complete(codes[1]);
 	// Model a pre-existing password account. Email equality must not auto-link it.
-	await db.query("UPDATE crm.users SET google_subject=NULL WHERE email=$1", [
-		email,
-	]);
+	await db.query(
+		"UPDATE crm.users SET google_subject=NULL,password_hash=$2 WHERE email=$1",
+		[email, await hash(password)],
+	);
 	await page.context().clearCookies();
 	await auth();
 	await page.getByLabel("Saleslib password").fill(password);

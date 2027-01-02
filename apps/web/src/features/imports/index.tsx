@@ -11,6 +11,7 @@ import { uploadFile, useDaily } from "../../shared/api-client/daily.ts";
 import { ApiError } from "../../shared/api-client/index.ts";
 import { human, titles } from "../../shared/records/messages.ts";
 import css from "../../shared/records/records.module.css";
+import { ConfirmIdentity } from "../../shared/ui/ConfirmIdentity.tsx";
 import { Button, Input, Select } from "../../shared/ui/index.tsx";
 import styles from "./transfer.module.css";
 export default function Transfers() {
@@ -95,7 +96,8 @@ function Panel() {
 			fail(
 				e instanceof ApiError
 					? ({
-							password_required: "Check your password and try again.",
+							password_required:
+								"Check your password or use a fresh authenticator code.",
 							limit_reached: "The workspace has reached its plan limit.",
 							invalid_mapping: "Choose a different field for each column.",
 							version_conflict: "This transfer changed. Refresh the history.",
@@ -294,16 +296,7 @@ function Panel() {
 									/>
 								</label>
 							)}
-							<label htmlFor="password">
-								Confirm password
-								<Input
-									id="password"
-									required
-									type="password"
-									autoComplete="current-password"
-									name="password"
-								/>
-							</label>
+							<ConfirmIdentity id="password" label="Confirm password" />
 							<p>
 								{workspace
 									? "JSON includes scanned files encoded as Base64. Download within seven days."

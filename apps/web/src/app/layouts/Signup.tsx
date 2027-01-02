@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import Wizard from "../../features/onboarding/Wizard.tsx";
+import { Start, VerifiedWorkspace } from "../../features/onboarding/Start.tsx";
 import { ApiError, request } from "../../shared/api-client/index.ts";
 import { Button, Field } from "../../shared/ui/index.tsx";
 import { LegalLinks } from "../../shared/ui/LegalLinks.tsx";
@@ -23,7 +23,9 @@ export default function Signup({ bar }: { bar: ReactNode }) {
 				{bar}
 				<section className={styles.form}>
 					{!verify ? (
-						<Wizard />
+						<Start />
+					) : claim === "workspace" ? (
+						<VerifiedWorkspace token={token} />
 					) : (
 						<>
 							<h1 className="mb-7">

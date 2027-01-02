@@ -1,8 +1,8 @@
-import { goals, sizes } from "@saleslib/contracts/v1/identity";
+import { goals, industries, sizes } from "@saleslib/contracts/v1/identity";
 import { useRef, useState } from "react";
 import { ApiError, request } from "../../shared/api-client/index.ts";
 import { Button, Field, Select } from "../../shared/ui/index.tsx";
-import { GoogleButton, type GoogleInfo } from "./Google.tsx";
+import type { GoogleInfo } from "./Google.tsx";
 import styles from "./onboarding.module.css";
 
 const titles = [
@@ -11,7 +11,7 @@ const titles = [
 	"What’s your main goal?",
 ];
 const hints = [
-	"Use the email you’ll sign in with.",
+	"Your email is verified. Add your name and job title.",
 	"Your team will see this name in Saleslib.",
 	"Choose what you want to do first in Saleslib.",
 ];
@@ -40,15 +40,16 @@ function Choice({
 }
 export default function Wizard({
 	google,
+	verified,
 	signIn,
 }: {
 	google?: GoogleInfo;
+	verified?: { email: string; token: string };
 	signIn?: () => Promise<void>;
 }) {
 	const [step, move] = useState(0),
 		[busy, set] = useState(false),
-		[problem, error] = useState(""),
-		[sent, done] = useState("");
+		[problem, error] = useState("");
 	const [draft, save] = useState<Record<string, FormDataEntryValue>>({});
 	const heading = useRef<HTMLHeadingElement>(null);
 	function go(n: number) {
@@ -56,26 +57,6 @@ export default function Wizard({
 		error("");
 		requestAnimationFrame(() => heading.current?.focus());
 	}
-	if (sent)
-		return (
-			<div className="grid gap-5">
-				<h1>Check your inbox</h1>
-				<p>
-					For a new account, open the link sent to{" "}
-					<strong className="break-all">{sent}</strong> within 30 minutes to set
-					your password.
-				</p>
-				<p>Already registered? Sign in with your existing account.</p>
-				<Button
-					onClick={() => {
-						done("");
-						go(0);
-					}}
-				>
-					Try another email
-				</Button>
-			</div>
-		);
 	return (
 		<>
 			<ol className={styles.progress} aria-label={`Step ${step + 1} of 3`}>
@@ -93,7 +74,7 @@ export default function Wizard({
 				{titles[step]}
 			</h1>
 			<p className={styles.hint}>{hints[step]}</p>
-			{step === 0 && !google && <GoogleButton />}
+
 			<form
 				className="grid gap-5"
 				onSubmit={async (e) => {
@@ -108,35 +89,56 @@ export default function Wizard({
 						go(step + 1);
 						return;
 					}
-					const { email, name, fullName, size, role, goal, password } = data;
+					const {
+						email,
+						name,
+						fullName,
+						size,
+						role,
+						goal,
+						password,
+						country,
+						industry,
+						website,
+						timezone,
+					} = data;
 					const workspace = {
 						email,
 						name,
-						profile: { fullName, size, role, goal },
+						profile: {
+							fullName,
+							size,
+							role,
+							goal,
+							country,
+							industry,
+							website: website || undefined,
+						},
 					};
 					set(true);
 					error("");
 					try {
-						await request(google ? "google/signup" : "signup", {
+						const settings = {
+							timezone,
+							locale: navigator.language,
+							currency: "USD",
+						};
+						await request(google ? "google/signup" : "activate", {
 							method: "POST",
 							headers: { "Content-Type": "application/json", "X-CSRF": "1" },
 							body: JSON.stringify(
 								google
-									? {
+									? { workspace, activation: settings }
+									: {
 											workspace,
-											activation: {
-												password,
-												timezone:
-													Intl.DateTimeFormat().resolvedOptions().timeZone,
-												locale: navigator.language,
-												currency: "USD",
-											},
-										}
-									: workspace,
+											token: verified?.token,
+											password,
+											...settings,
+										},
 							),
 						});
 						if (signIn) await signIn();
-						else done(String(email));
+						else location.replace("/sign-in");
 					} catch (e) {
 						const code = e instanceof ApiError ? e.status : 0;
 						error(
@@ -173,8 +175,18 @@ export default function Wizard({
 							type="email"
 							required
 							maxLength={254}
-							readOnly={!!google}
-							defaultValue={google?.email}
+							readOnly
+							defaultValue={google?.email ?? verified?.email}
+						/>
+						<Field
+							id="role"
+							name="role"
+							label="Job title"
+							placeholder="Sales manager"
+							autoComplete="organization-title"
+							maxLength={100}
+							required
+							pattern=".*\S.*"
 						/>
 					</div>
 				</fieldset>
@@ -191,15 +203,24 @@ export default function Wizard({
 							pattern=".*\S.*"
 						/>
 						<Choice name="size" label="Company size" values={sizes} />
+						<Choice name="industry" label="Industry" values={industries} />
 						<Field
-							id="role"
-							name="role"
-							label="Job title"
-							placeholder="Sales manager"
-							autoComplete="organization-title"
+							id="country"
+							name="country"
+							label="Country or region"
+							autoComplete="country-name"
 							maxLength={100}
 							required
 							pattern=".*\S.*"
+						/>
+						<Field
+							id="website"
+							name="website"
+							label="Website (optional)"
+							placeholder="https://example.com"
+							type="url"
+							pattern="https?://.+"
+							maxLength={300}
 						/>
 					</div>
 				</fieldset>
@@ -210,21 +231,39 @@ export default function Wizard({
 							<p>{String(draft.email ?? "")}</p>
 						</div>
 						<Choice name="goal" label="Primary CRM goal" values={goals} />
-						{google && (
+						<label htmlFor="timezone" className="grid gap-2">
+							Time zone
+							<Select
+								id="timezone"
+								name="timezone"
+								label="Time zone"
+								defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone}
+							>
+								{Array.from(
+									new Set([
+										Intl.DateTimeFormat().resolvedOptions().timeZone,
+										"UTC",
+										...Intl.supportedValuesOf("timeZone"),
+									]),
+								).map((zone) => (
+									<option key={zone}>{zone}</option>
+								))}
+							</Select>
+						</label>
+						{!google && (
 							<>
 								<Field
 									id="password"
 									name="password"
 									type="password"
-									label="Saleslib password"
+									label="Password (12 or more characters)"
 									autoComplete="new-password"
 									minLength={12}
 									maxLength={128}
 									required
 								/>
 								<p className="text-sm">
-									Use at least 12 characters. You’ll need this password to
-									confirm sensitive actions.
+									Use this password to sign in with your work email.
 								</p>
 							</>
 						)}
@@ -248,7 +287,7 @@ export default function Wizard({
 								? "Continue"
 								: google
 									? "Create workspace"
-									: "Send verification link"}
+									: "Activate workspace"}
 					</Button>
 				</div>
 			</form>

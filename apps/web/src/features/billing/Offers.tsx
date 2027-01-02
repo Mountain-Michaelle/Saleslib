@@ -2,7 +2,8 @@ import { catalog } from "@saleslib/contracts/v1/billing";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, request } from "../../shared/api-client/index.ts";
-import { Button, Field } from "../../shared/ui/index.tsx";
+import { ConfirmIdentity } from "../../shared/ui/ConfirmIdentity.tsx";
+import { Button } from "../../shared/ui/index.tsx";
 
 const money = (minor: number) =>
 	new Intl.NumberFormat("en-US", { currency: "USD", style: "currency" }).format(
@@ -127,14 +128,7 @@ export function Offers({
 								? "Resume automatic renewal for the next billing period."
 								: "Your plan stays active until the end of the paid period."}
 						</p>
-						<Field
-							type="password"
-							autoComplete="current-password"
-							name="password"
-							id="renewal"
-							label="Current password"
-							required
-						/>
+						<ConfirmIdentity id="renewal" label="Current password" />
 						<Button disabled={busy} type="submit">
 							{data.cancelAt ? "Resume renewal" : "Cancel at period end"}
 						</Button>

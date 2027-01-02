@@ -16,6 +16,7 @@ export const credentials = z.strictObject({
 });
 export const session = z.strictObject({
 	operator: z.optional(z.boolean()),
+	googleOnly: z.optional(z.boolean()),
 	user_id: z.uuid(),
 	tenant_id: z.uuid(),
 	membership_id: z.uuid(),
@@ -44,7 +45,27 @@ export const failure = z.strictObject({
 		request_id: z.uuid(),
 	}),
 });
-export const sizes = ["1–10", "11–100", "101–1,000", "1,001+"] as const;
+export const sizes = [
+	"1–10",
+	"11–50",
+	"51–100",
+	"101–250",
+	"251–500",
+	"501–1,000",
+	"1,001–5,000",
+	"5,001+",
+] as const;
+export const industries = [
+	"Technology",
+	"Professional services",
+	"Retail",
+	"Manufacturing",
+	"Real estate",
+	"Education",
+	"Financial services",
+	"Healthcare",
+	"Other",
+] as const;
 export const goals = [
 	"Organize contacts",
 	"Track sales opportunities",
@@ -61,15 +82,26 @@ export const signup = z.strictObject({
 			role: short,
 			size: z.enum(sizes),
 			goal: z.enum(goals),
+			industry: z.enum(industries),
+			country: short,
+			website: z.optional(
+				z.url({ protocol: /^https?$/ }).check(z.maxLength(300)),
+			),
 		}),
 	),
 });
-export const activation = z.strictObject({
+const activationFields = {
 	token: z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/)),
-	password: z.string().check(z.minLength(12), z.maxLength(128)),
+
 	timezone: z.string().check(z.maxLength(80)),
 	locale: z.string().check(z.maxLength(35)),
 	currency: z.enum(["USD", "NGN", "JPY", "KWD"]),
+};
+export const googleActivation = z.strictObject(activationFields);
+export const activation = z.strictObject({
+	...activationFields,
+	password: z.string().check(z.minLength(12), z.maxLength(128)),
+	workspace: z.optional(signup),
 });
 export const resetRequest = z.strictObject({ email: credentials.shape.email });
 export const resetPassword = z.strictObject({
